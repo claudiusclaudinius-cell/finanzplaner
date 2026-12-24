@@ -5,7 +5,7 @@ const START_CATS = [
   ['lohn', 'Lohn', 'ein'], ['ein', 'Übrige Einnahmen', 'ein'],
   ['wohnen', 'Wohnen', 'aus'], ['lebensmittel', 'Lebensmittel', 'aus'], ['restaurant', 'Restaurant', 'aus'],
   ['verkehr', 'Verkehr', 'aus'], ['gesundheit', 'Gesundheit', 'aus'], ['versicherung', 'Versicherungen', 'aus'],
-  ['telekom', 'Telefon und Internet', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'], ['reisen', 'Reisen', 'aus'],
+  ['telekom', 'Telefon und Internet', 'aus'], ['abos', 'Abonnements', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'], ['reisen', 'Reisen', 'aus'],
   ['einkauf', 'Einkäufe', 'aus'], ['bargeld', 'Bargeld', 'aus'], ['gebuehren', 'Bankgebühren', 'aus'],
   [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
 ];
@@ -19,6 +19,8 @@ const START_WORDS = {
   versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise',
   telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile',
   steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer',
+  /* Netflix und Ähnliches stehen auch bei Freizeit, falls jemand «Abonnements» entfernt. Bei gleicher Länge gilt der frühere Eintrag. */
+  abos: 'netflix,spotify,disney,fitness,activ fitness,basefit,kieser training,apple.com/bill,itunes,icloud,google one,youtube premium,google youtube,amazon prime,prime video,paramount+,sky switzerland,dazn,crunchyroll,deezer,tidal,audible,playstation plus,game pass,patreon,dropbox,microsoft,adobe,canva,openai,chatgpt,anthropic,claude.ai,1password,nordvpn,strava,duolingo,nzz,neue zürcher zeitung,tages-anzeiger,tagesanzeiger,tamedia,republik ag',
   freizeit: 'netflix,spotify,disney,kino,theater,fitness,museum,steam',
   reisen: 'hotel,hostel,jugendherberge,camping,airbnb,booking.com,expedia,ebookers,agoda,trivago,hotelplan,kuoni,tui,interrail,eurostar,flixbus,swiss international,swiss air lines,swiss.com,edelweiss air,helvetic airways,easyjet,ryanair,lufthansa,eurowings,wizz air,klm,air france,british airways,austrian airlines',
   einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city',
@@ -30,7 +32,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 4;
+const DATA_V = 5;
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -49,14 +51,17 @@ function addTx(list, incoming) {
   }
   return list;
 }
-/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
-const NEW_CATS = ['reisen', 'anlegen'].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
+/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
+const NEW_CATS = ['reisen', 'anlegen', 'abos'].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
 function ownCat(cats, id) {
   const d = NEW_CATS.find(c => c.id === id);
-  return cats.find(c => c.id === id) || (d && cats.find(c => c.k !== 'ein' && c.n.trim().toLowerCase() === d.n.toLowerCase()));
+  return cats.find(c => c.id === id) || (d && cats.find(c => c.k !== 'ein' && [d.n.toLowerCase(), ...(id === 'abos' ? ['abos', 'abo', 'abonnemente'] : [])].includes(c.n.trim().toLowerCase())));
 }
-function withNewCats(cats) {
+function withNewCats(cats, v) {
   const out = [...cats], put = (id, at) => { if (!ownCat(cats, id)) out.splice(at < 0 ? out.length : at, 0, { ...NEW_CATS.find(c => c.id === id) }); };
+  const open = out.findIndex(c => c.id === OPEN), tel = out.findIndex(c => c.id === 'telekom');
+  if (v < 5) put('abos', tel < 0 ? open : tel + 1);
+  if (v >= 4) return out;
   const i = out.findIndex(c => c.id === 'freizeit');
   put('reisen', i < 0 ? out.findIndex(c => c.id === OPEN) : i + 1); put('anlegen', out.findIndex(c => c.id === 'umbuchung'));
   const own = ownCat(cats, 'anlegen');                    // selbst angelegtes «Geld anlegen» zählt ab jetzt auch nicht mehr als Ausgabe
@@ -355,7 +360,7 @@ function suggest(s) {
 const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mietkaution', 'wohnen', 12, 1, 'neu'], ['Umzug und Einrichtung', 'wohnen', 12, 1, 'neu'], ['Strom und Nebenkosten', 'wohnen', 1, 1], ['Serafe', 'wohnen', 12, 1],
   ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'restaurant', 1, 1, 'job'], ['Verkehr', 'verkehr', 1, 1], ['Arbeitsweg', 'verkehr', 1, 1, 'job'],
   ['Krankenkasse', 'gesundheit', 1, 1], ['Franchise und Selbstbehalt', 'gesundheit', 12, 6], ['Hausrat und Haftpflicht', 'versicherung', 12, 1], ['Telefon und Internet', 'telekom', 1, 1], ['Bankgebühren', 'gebuehren', 1, 1],
-  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Ferien', 'reisen', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1], ['Geld anlegen', 'anlegen', 1, 1]];
+  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Abonnements', 'abos', 1, 1], ['Ferien', 'reisen', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1], ['Geld anlegen', 'anlegen', 1, 1]];
 const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || (c === 'reisen' ? 'freizeit' : c), ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
 /* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
@@ -373,7 +378,7 @@ const newJob = (net, from, extra) => [{ n: 'Lohn netto', c: 'lohn', a: net, r: 1
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
     o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
@@ -388,7 +393,7 @@ function checkState(o) {
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
   return { v: DATA_V, tx, worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
     plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
-    cats: (o.v < 4 ? withNewCats : x => x)(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b }))) };
+    cats: withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })), o.v) };
 }
 let afterSave = null;                                     // Abgleich, nur in der Web-App
 let S = emptyState(), demo = false, broken = false, error = '';

@@ -447,17 +447,17 @@ function sureRestore() {
 /* ---------- Beispiel mit erfundenen Daten ---------- */
 function startDemo() {
   demo = true; S = emptyState();
-  const plan = { wohnen: 1600, lebensmittel: 550, restaurant: 200, verkehr: 150, gesundheit: 420, telekom: 80, freizeit: 120, einkauf: 200 };
+  const plan = { wohnen: 1600, lebensmittel: 550, restaurant: 200, verkehr: 150, gesundheit: 420, telekom: 80, abos: 40, freizeit: 120, einkauf: 200 };
   for (const c of S.cats) c.b = (plan[c.id] || 0) * 100;
   const now = thisMonth();
   for (let i = 5; i >= 0; i--) {
     const m = shiftMonth(now, -i), v = (n, k) => Math.round(n * 100 * (1 + ((i * 7 + k * 3) % 9 - 4) / 25));
     [[25, 'Gutschrift Lohn Muster AG', 540000], [1, 'Dauerauftrag Miete Beispiel Immobilien', -155000], [3, 'Krankenkasse Beispiel', -38500], [4, 'Einkauf Migros Musterstadt', -v(86, 1)],
       [8, 'Einkauf Coop Musterstadt', -v(64, 2)], [11, 'SBB Mobile Ticket', -v(48, 3)], [12, 'Restaurant Sonne', -v(78, 4)], [14, 'Swisscom Rechnung', -6900], [15, 'Einkauf Migros Musterstadt', -v(142, 5)],
-      [17, 'Digitec Galaxus Bestellung', -v(235, 6)], [19, 'Pizzeria Beispiel', -v(145, 7)], [21, 'Zahlung Verein Musterstadt', -4000], [22, 'Einkauf Denner Musterstadt', -v(175, 8)], [24, 'Kino Beispiel', -v(38, 2)], [26, 'Dauerauftrag Anlagekonto', -30000]]
+      [17, 'Digitec Galaxus Bestellung', -v(235, 6)], [19, 'Pizzeria Beispiel', -v(145, 7)], [21, 'Zahlung Verein Musterstadt', -4000], [22, 'Einkauf Denner Musterstadt', -v(175, 8)], [23, 'Netflix', -1990], [24, 'Kino Beispiel', -v(38, 2)], [26, 'Dauerauftrag Anlagekonto', -30000]]
       .forEach(([d, t, a]) => addTx(S.tx, [{ d: m + '-' + String(d).padStart(2, '0'), t, a }]));
   }
-  const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 1500, 200, 200, 300];
+  const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 40, 1500, 200, 200, 300];
   S.worth = { bank: { a: 1240000, d: today() }, inv: { a: 685000, d: today() } };
   S.plans[ui.year] = { start: 900000, goal: 800000, tax: { a: 65000, m: 1, s: 0 }, items: TEMPLATE.map(([n, c, r, m], i) => ({ id: uid(), n, c, a: amounts[i] * 100, r, m, e: 12 })).filter(i => i.a) };
   jump(); go({ tab: 'monat' });

@@ -1,0 +1,7 @@
+Finanzplaner.html
+webapp/
+*.json
+!quelle/server.json
+*.csv
+*.xml
+*.pdf

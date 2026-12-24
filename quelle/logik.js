@@ -1,0 +1,383 @@
+/* ---------- Grunddaten ---------- */
+const KEY = 'finanzplaner-daten-v1';
+const OPEN = 'offen';
+const START_CATS = [
+  ['lohn', 'Lohn', 'ein'], ['ein', 'Übrige Einnahmen', 'ein'],
+  ['wohnen', 'Wohnen', 'aus'], ['lebensmittel', 'Lebensmittel', 'aus'], ['restaurant', 'Restaurant', 'aus'],
+  ['verkehr', 'Verkehr', 'aus'], ['gesundheit', 'Gesundheit', 'aus'], ['versicherung', 'Versicherungen', 'aus'],
+  ['telekom', 'Telefon und Internet', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'],
+  ['einkauf', 'Einkäufe', 'aus'], ['bargeld', 'Bargeld', 'aus'], ['gebuehren', 'Bankgebühren', 'aus'],
+  [OPEN, 'Nicht zugeordnet', 'aus'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
+];
+const START_WORDS = {
+  lohn: 'lohn,lohnzahlung,salär,gehalt,salaire',
+  wohnen: 'miete,mietzins,hypothek,hypothekarzins,nebenkosten,ewz,ekz,bkw,serafe',
+  lebensmittel: 'migros,coop,denner,aldi,lidl,volg,spar,bäckerei,metzgerei,alnatura',
+  restaurant: 'restaurant,mcdonald,burger king,starbucks,café,cafe,pizzeria,takeaway,just eat,uber eats,migros restaurant,coop restaurant',
+  verkehr: 'sbb,zvv,bls,postauto,mobility,uber,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt',
+  gesundheit: 'apotheke,arzt,arztpraxis,zahnarzt,spital,amavita,sunstore,krankenkasse,css,helsana,swica,sanitas,concordia,visana,kpt,assura,sympany,groupe mutuel',
+  versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise',
+  telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile',
+  steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer',
+  freizeit: 'netflix,spotify,disney,kino,theater,fitness,museum,steam',
+  einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city',
+  bargeld: 'bancomat,bargeldbezug,barbezug,geldautomat',
+  gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr',
+  umbuchung: 'kontoübertrag,eigenübertrag,übertrag eigenes konto',
+};
+const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+const DATA_V = 3;
+const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
+/* Kurze Prüfsumme eines Textes */
+function textHash(s) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+/* Die Kennung einer Buchung folgt aus ihrem Inhalt: Derselbe Auszug auf zwei Geräten ergibt dieselben Buchungen. */
+function addTx(list, incoming) {
+  const ids = new Set(list.map(t => t.id));
+  for (const t of incoming) {
+    const base = `${t.d}|${t.a}|${textHash(t.t.toLowerCase())}|`; let n = 0;
+    while (ids.has(base + n)) n++;
+    ids.add(base + n); list.push({ id: base + n, d: t.d, t: t.t, a: t.a, ...(t.c ? { c: t.c } : {}), i: t.i || '' });
+  }
+  return list;
+}
+function emptyState() {
+  return { v: DATA_V, tx: [], rules: [], imports: [], plans: {}, cats: START_CATS.map(([id, n, k]) => ({ id, n, k, b: 0 })) };
+}
+
+/* ---------- Zahlen und Daten (Beträge immer in ganzen Rappen) ---------- */
+function money(r, plus) {
+  const s = String(Math.abs(r)).padStart(3, '0');
+  return (r < 0 ? '−' : plus && r > 0 ? '+' : '') + s.slice(0, -2).replace(/\B(?=(\d{3})+$)/g, "'") + '.' + s.slice(-2);
+}
+function parseAmount(raw) {
+  let s = String(raw ?? '').replace(/[\s\u00a0\u202f'’‘`´]/g, '').replace(/[−–]/g, '-').replace(/CHF|EUR|USD|Fr\.?/gi, '');
+  if (!s) return null;
+  let sign = 1;
+  if (/^[+-]/.test(s)) { if (s[0] === '-') sign = -1; s = s.slice(1); }
+  else if (/[+-]$/.test(s)) { if (s.endsWith('-')) sign = -1; s = s.slice(0, -1); }
+  const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
+  if (lastDot >= 0 && lastComma >= 0) {
+    const [dec, tho] = lastDot > lastComma ? ['.', ','] : [',', '.'];
+    s = s.split(tho).join('').replace(dec, '.');
+  } else s = s.replace(',', '.');
+  const m = /^(\d+)(?:\.(\d{0,2})0*)?$/.exec(s);          // drei echte Nachkommastellen wären mehrdeutig
+  if (!m) return null;
+  return sign * (Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0'))) || 0;
+}
+function parseDate(raw) {
+  const s = String(raw ?? '').trim();
+  let y, m, d, x;
+  if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(s))) [, y, m, d] = x;
+  else if ((x = /^(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/.exec(s))) { [, d, m, y] = x; if (y.length === 2) y = '20' + y; }
+  else return null;
+  const t = new Date(Date.UTC(+y, m - 1, +d));
+  if (t.getUTCMonth() !== m - 1 || t.getUTCDate() !== +d) return null;
+  return t.toISOString().slice(0, 10);
+}
+const showDate = d => d.slice(8) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
+const showMonth = m => MONTHS[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
+function shiftMonth(m, n) {
+  const i = +m.slice(0, 4) * 12 + +m.slice(5) - 1 + n;
+  return String(Math.floor(i / 12)).padStart(4, '0') + '-' + String(i % 12 + 1).padStart(2, '0');
+}
+const thisMonth = () => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); };
+
+/* ---------- Kontoauszug lesen ---------- */
+function decode(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); }
+  catch { return new TextDecoder('windows-1252').decode(b); }
+}
+function splitCsv(text, sep) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c !== '"') f += c;
+      else if (text[i + 1] === '"') { f += '"'; i++; }
+      else q = false;
+    } else if (c === '"' && f === '') q = true;
+    else if (c === sep) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+const COLS = {
+  date: ['datum', 'booked at', 'buchungsdatum', 'buchung', 'date', 'data', 'valuta', 'valuta date', 'valutadatum'],
+  text: ['details', 'text', 'buchungstext', 'beschreibung', 'mitteilung', 'avisierungstext', 'détails', 'texte', 'dettagli', 'testo'],
+  amount: ['betrag in chf', 'credit/debit amount', 'betrag chf', 'betrag', 'amount', 'montant en chf', 'montant', 'importo in chf', 'importo'],
+  debit: ['belastung', 'belastung chf', 'belastung in chf', 'lastschrift', 'lastschrift in chf', 'soll', 'debit'],
+  credit: ['gutschrift', 'gutschrift chf', 'gutschrift in chf', 'haben', 'credit'],
+};
+function findCols(cells) {
+  const names = cells.map(c => c.replace(/^\ufeff/, '').trim().toLowerCase().replace(/\s+/g, ' '));
+  const map = {};
+  for (const [k, list] of Object.entries(COLS)) {
+    const hit = list.find(a => names.includes(a));
+    map[k] = hit ? names.indexOf(hit) : -1;
+  }
+  if (map.amount >= 0) map.debit = map.credit = -1;
+  map.ok = map.date >= 0 && map.text >= 0 && (map.amount >= 0 || (map.debit >= 0 && map.credit >= 0));
+  return map;
+}
+function openCsv(text) {
+  text = text.replace(/^\ufeff/, '').replace(/^sep=.\r?\n/i, '');
+  let best = null;
+  for (const sep of [';', ',', '\t', '|']) {
+    const rows = splitCsv(text, sep);
+    for (let i = 0; i < Math.min(rows.length, 30); i++) {
+      const map = findCols(rows[i]);
+      if (map.ok) return { rows, head: i, map };
+    }
+    const width = Math.max(0, ...rows.slice(0, 50).map(r => r.length));
+    if (!best || width > best.width) best = { width, rows };
+  }
+  if (!best || best.width < 2) throw new Error('In dieser Datei wurde keine Tabelle gefunden.');
+  const head = best.rows.findIndex(r => r.length === best.width);
+  return { rows: best.rows, head, map: findCols(best.rows[head]) };
+}
+const many = (n, one, more) => n + ' ' + (n === 1 ? one : more);
+const tidy = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+function readCsv({ rows, head, map }) {
+  const out = [], bad = []; let zero = 0;
+  const names = rows[head].map(c => tidy(c).toLowerCase());
+  const cur = names.findIndex(n => ['währung', 'waehrung', 'currency', 'monnaie', 'valuta/währung'].includes(n));
+  const inChf = map.amount >= 0 && /chf/.test(names[map.amount]);
+  const plain = names.findIndex(n => n === 'betrag');
+  let last = null;
+  for (let i = head + 1; i < rows.length; i++) {
+    const r = rows[i], at = k => map[k] >= 0 ? r[map[k]] ?? '' : '';
+    const d = parseDate(at('date')), t = tidy(at('text'));
+    if (!tidy(at('date'))) { if (last && t) last.t += ' ' + t; continue; }   // Zusatzzeile zur Buchung darüber
+    let a;
+    if (map.amount >= 0) {
+      a = parseAmount(at('amount'));
+      const isChf = cur < 0 || /^(chf)?$/i.test(tidy(r[cur]));
+      if (inChf && a === null && !tidy(at('amount')) && isChf && plain >= 0) a = parseAmount(r[plain]);
+      if (!inChf && !isChf) a = null;                                          // Fremdwährung ohne CHF-Betrag
+    } else {
+      const de = tidy(at('debit')) ? parseAmount(at('debit')) : 0, cr = tidy(at('credit')) ? parseAmount(at('credit')) : 0;
+      a = de === null || cr === null || (!tidy(at('debit')) && !tidy(at('credit'))) ? null : Math.abs(cr) - Math.abs(de);
+    }
+    last = { d, t, a };
+    if (!d || a === null) bad.push({ line: i + 1, cells: r.join(' | ') });
+    else if (a === 0) zero++;
+    else out.push(last);
+  }
+  return { tx: out, bad, zero };
+}
+function readCamt(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Die XML-Datei ist beschädigt oder unvollständig.');
+  const all = (n, name) => [...n.getElementsByTagNameNS('*', name)];
+  const kid = (n, name) => n && [...n.children].find(c => c.localName === name);
+  if (all(doc, 'BkToCstmrDbtCdtNtfctn').length) throw new Error('Das ist eine CAMT.054-Datei (nur einzelne Anzeigen). Bitte CAMT.053 (Kontoauszug) herunterladen.');
+  if (!all(doc, 'BkToCstmrStmt').length && !all(doc, 'BkToCstmrAcctRpt').length) throw new Error('Diese XML-Datei ist kein Kontoauszug im Format CAMT.053.');
+  const out = [], bad = []; let zero = 0, pending = 0;
+  all(doc, 'Ntry').forEach((n, i) => {
+    const sts = kid(n, 'Sts');
+    if (sts && tidy(sts.textContent) === 'PDNG') { pending++; return; }
+    const amt = kid(n, 'Amt'), dir = tidy(kid(n, 'CdtDbtInd')?.textContent);
+    const day = kid(n, 'BookgDt') || kid(n, 'ValDt');
+    const d = parseDate(tidy(day?.textContent)), raw = parseAmount(amt?.textContent);
+    const ccy = amt?.getAttribute('Ccy') || 'CHF';
+    const parts = [tidy(kid(n, 'AddtlNtryInf')?.textContent)];
+    const det = all(n, 'TxDtls');
+    for (const x of det.slice(0, 5)) {
+      const side = all(x, dir === 'DBIT' ? 'Cdtr' : 'Dbtr')[0];
+      parts.push(tidy(side && all(side, 'Nm')[0]?.textContent), ...all(x, 'Ustrd').map(u => tidy(u.textContent)), tidy(kid(x, 'AddtlTxInf')?.textContent));
+    }
+    const t = [...new Set(parts.filter(Boolean))].join(' ');
+    if (!d || raw === null || ccy !== 'CHF' || !['CRDT', 'DBIT'].includes(dir)) bad.push({ line: i + 1, cells: [tidy(day?.textContent), ccy, tidy(amt?.textContent), t].join(' | ') });
+    else if (raw === 0) zero++;
+    else out.push({ d, t, a: dir === 'DBIT' ? -raw : raw });
+  });
+  /* Kontrolle: Anfangssaldo + Buchungen = Schlusssaldo */
+  let balance = null;
+  for (const st of [...all(doc, 'Stmt'), ...all(doc, 'Rpt')]) {
+    const bal = code => {
+      const b = all(st, 'Bal').find(x => tidy(all(x, 'Cd')[0]?.textContent) === code), a = b && parseAmount(kid(b, 'Amt')?.textContent);
+      return b && a !== null ? a * (tidy(kid(b, 'CdtDbtInd')?.textContent) === 'DBIT' ? -1 : 1) : null;
+    };
+    const from = bal('OPBD') ?? bal('PRCD'), to = bal('CLBD');
+    if (from === null || to === null) continue;
+    const sum = all(st, 'Ntry').reduce((n, e) => tidy(kid(e, 'Sts')?.textContent) === 'PDNG' ? n : n + (parseAmount(kid(e, 'Amt')?.textContent) || 0) * (tidy(kid(e, 'CdtDbtInd')?.textContent) === 'DBIT' ? -1 : 1), 0);
+    balance = balance !== false && from + sum === to;
+  }
+  return { tx: out, bad, zero, pending, balance };
+}
+const txKey = t => t.d + '|' + t.a + '|' + t.t.toLowerCase();
+/* Gleiche Buchungen werden gezählt, damit zwei echte, identische Käufe am selben Tag erhalten bleiben. */
+function onlyNew(existing, incoming) {
+  const count = new Map(), loose = new Map(), fresh = []; let known = 0, similar = 0;
+  for (const t of existing) {
+    count.set(txKey(t), (count.get(txKey(t)) || 0) + 1);
+    loose.set(t.d + '|' + t.a, (loose.get(t.d + '|' + t.a) || 0) + 1);
+  }
+  const rest = [];
+  for (const t of incoming) {
+    const n = count.get(txKey(t)) || 0;
+    if (n) { count.set(txKey(t), n - 1); loose.set(t.d + '|' + t.a, loose.get(t.d + '|' + t.a) - 1); known++; } else rest.push(t);
+  }
+  for (const t of rest) {
+    const k = t.d + '|' + t.a, n = loose.get(k) || 0;
+    if (n) { loose.set(k, n - 1); similar++; }
+    fresh.push(t);
+  }
+  return { fresh, known, similar };
+}
+
+/* ---------- Kategorien ---------- */
+const reCache = new Map();
+function hasWord(text, w) {
+  let re = reCache.get(w);
+  if (!re) {
+    const e = w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    re = new RegExp('(^|[^\\p{L}\\p{N}])' + e + (w.length <= 5 ? '(?![\\p{L}\\p{N}])' : ''), 'u');
+    reCache.set(w, re);
+  }
+  return re.test(text);
+}
+function catOf(s, t) {
+  const get = id => s.cats.find(c => c.id === id);
+  if (t.c && get(t.c)) return get(t.c);
+  const low = t.t.toLowerCase();
+  const pick = list => list.filter(r => get(r.c) && hasWord(low, r.w)).sort((a, b) => b.w.length - a.w.length)[0];
+  let r = pick(s.rules);
+  if (!r) r = t.a > 0 ? pick(WORDS.filter(x => x.c === 'lohn')) || pick(WORDS) : pick(WORDS.filter(x => x.c !== 'lohn'));
+  return (r && get(r.c)) || (t.a > 0 && get('ein')) || get(OPEN);
+}
+function sums(s, month) {
+  const by = new Map(s.cats.map(c => [c.id, 0])); let inn = 0, out = 0, open = 0, n = 0;
+  for (const t of s.tx) if (t.d.startsWith(month)) {
+    const c = catOf(s, t); n++;
+    by.set(c.id, by.get(c.id) + t.a);
+    if (c.k === 'ein') inn += t.a; else if (c.k === 'aus') out -= t.a;
+    if (c.id === OPEN) open++;
+  }
+  return { by, inn, out, open, n };
+}
+const FILLER = /^(einkauf|kartenzahlung|zahlung|debitkarte|kreditkarte|karte|e-banking|auftrag|dauerauftrag|gutschrift|belastung|lastschrift|vergütung|twint|maestro|visa|mastercard|debit|zu|gunsten|an|von|vom|nr\.?|chf|mobile|ebill|online|ag|gmbh|sa)$/i;
+function guessWord(text) {
+  const words = [];
+  for (const w of text.split(/[\s,;]+/)) {
+    if (/\d/.test(w) || FILLER.test(w) || !/\p{L}/u.test(w)) { if (words.length) break; continue; }
+    words.push(w); if (words.length === 2) break;
+  }
+  return words.join(' ');
+}
+
+/* ---------- Jahresplanung ---------- */
+const noTax = () => ({ a: 0, m: 1, s: 0 });   // Steuerrückstellung: pro Monat, ab Monat, schon zurückgelegt
+const RHYTHM = [[1, 'jeden Monat'], [2, 'alle 2 Monate'], [3, 'alle 3 Monate'], [6, 'alle 6 Monate'], [12, 'einmal im Jahr']];
+/* Betrag eines Postens im Monat m (1 bis 12). i.m = erster Monat, i.e = letzter Monat */
+function due(i, m) {
+  if (i.r === 12) return m === i.m ? i.a : 0;
+  return m >= i.m && m <= i.e && (m - i.m) % i.r === 0 ? i.a : 0;
+}
+const yearSum = i => { let n = 0; for (let m = 1; m <= 12; m++) n += due(i, m); return n; };
+const hasPlan = (s, y) => !!s.plans[y]?.items.some(i => i.a > 0);
+function planMonths(s, y) {
+  const p = s.plans[y], kind = new Map(s.cats.map(c => [c.id, c.k])); let bal = p.start, tax = p.tax.s;
+  return MONTHS.map((_, x) => {
+    const sum = { ein: 0, aus: 0, neutral: 0 };
+    let paid = 0;
+    for (const i of p.items) { sum[kind.get(i.c)] += due(i, x + 1); if (i.c === 'steuern') paid += due(i, x + 1); }
+    bal += sum.ein - sum.aus - sum.neutral;
+    tax = Math.max(0, tax + (x + 1 >= p.tax.m ? p.tax.a : 0) - paid);   // Steuerzahlungen brauchen zuerst die Rückstellung auf
+    return { m: x + 1, ...sum, bal, tax, free: bal - tax };
+  });
+}
+/* Geplanter Betrag je Kategorie für einen Monat, oder null, wenn es für das Jahr keinen Plan gibt */
+function planBudget(s, month) {
+  const y = month.slice(0, 4); if (!hasPlan(s, y)) return null;
+  const by = new Map();
+  for (const i of s.plans[y].items) by.set(i.c, (by.get(i.c) || 0) + due(i, +month.slice(5)));
+  return by;
+}
+function basisMonths(s) {
+  const ms = [...new Set(s.tx.map(t => t.d.slice(0, 7)))].sort();
+  if (!ms.length) return [];
+  const all = []; for (let m = ms[0]; m <= ms.at(-1); m = shiftMonth(m, 1)) all.push(m);
+  return (all.length > 2 ? all.slice(1, -1) : all).slice(-12);      // erster und letzter Monat sind oft unvollständig
+}
+function suggest(s) {
+  const months = basisMonths(s), n = months.length, out = [];
+  if (!n) return out;
+  const per = months.map(m => sums(s, m)), round = v => Math.round(v / 500) * 500;
+  const add = (name, c, a, r, m) => { if (round(a) > 0) out.push({ n: name, c, a: round(a), r, m, e: 12 }); };
+  for (const c of s.cats) {
+    if (c.k === 'neutral') continue;
+    const v = per.map(x => Math.max(0, x.by.get(c.id) * (c.k === 'ein' ? 1 : -1))), used = v.filter(x => x > 0).length;
+    const name = c.id === OPEN ? 'Übriges' : c.n;
+    if (n >= 6 && used * 3 <= n) { v.forEach((x, i) => add(name, c.id, x, 12, +months[i].slice(5))); continue; }
+    const mid = [...v].sort((a, b) => a - b)[n >> 1], top = Math.max(...v);
+    if (c.k === 'ein' && n >= 6 && mid > 0 && top > 1.6 * mid) { add(name, c.id, mid, 1, 1); add(name + ', Sonderzahlung', c.id, top - mid, 12, +months[v.indexOf(top)].slice(5)); }
+    else add(name, c.id, v.reduce((a, b) => a + b, 0) / n, 1, 1);
+  }
+  return out;
+}
+/* Name, Kategorie, Rhythmus, Monat, Art: 'job' = beginnt mit der Stelle, 'neu' = immer zum Ausfüllen anbieten */
+const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mietkaution', 'wohnen', 12, 1, 'neu'], ['Umzug und Einrichtung', 'wohnen', 12, 1, 'neu'], ['Strom und Nebenkosten', 'wohnen', 1, 1], ['Serafe', 'wohnen', 12, 1],
+  ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'restaurant', 1, 1, 'job'], ['Verkehr', 'verkehr', 1, 1], ['Arbeitsweg', 'verkehr', 1, 1, 'job'],
+  ['Krankenkasse', 'gesundheit', 1, 1], ['Franchise und Selbstbehalt', 'gesundheit', 12, 6], ['Hausrat und Haftpflicht', 'versicherung', 12, 1], ['Telefon und Internet', 'telekom', 1, 1], ['Bankgebühren', 'gebuehren', 1, 1],
+  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Ferien', 'freizeit', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1]];
+const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
+/* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
+const nextItems = items => items.filter(i => i.r === 12 || i.e === 12).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
+
+/* Alltag aus den Buchungen, Einnahmen und Fixkosten als leere Posten zum Ausfüllen */
+const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];
+function suggestDaily(s) {
+  const kind = new Map(s.cats.map(c => [c.id, c.k])), daily = suggest(s).filter(i => kind.get(i.c) === 'aus' && !FIXED.includes(i.c)), have = new Set(daily.map(i => i.c));
+  const blank = TEMPLATE.filter(([, c, , , k]) => kind.has(c) && (!have.has(c) || k)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 }));
+  return [...blank, ...daily];
+}
+/* Neue Stelle: Monatslohn ab Startmonat, 13. Monatslohn anteilig nach gearbeiteten Monaten */
+const newJob = (net, from, extra) => [{ n: 'Lohn netto', c: 'lohn', a: net, r: 1, m: from, e: 12 }, ...(extra ? [{ n: from > 1 ? '13. Monatslohn, anteilig' : '13. Monatslohn', c: 'lohn', a: Math.round(net * (13 - from) / 12), r: 12, m: 12, e: 12 }] : [])];
+
+/* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
+function checkState(o) {
+  const str = x => typeof x === 'string', ok = o && [1, 2, 3].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+    o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
+    o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
+    o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
+  const plans = ok ? o.plans ?? {} : null, month = x => Number.isInteger(x) && x >= 1 && x <= 12, whole = Number.isSafeInteger;
+  const plansOk = ok && typeof plans === 'object' && !Array.isArray(plans) && Object.entries(plans).every(([y, q]) => /^\d{4}$/.test(y) && q && whole(q.start) && whole(q.goal) && q.goal >= 0 && Array.isArray(q.items) &&
+    q.items.every(i => i && str(i.n) && o.cats.some(c => c.id === i.c) && whole(i.a) && i.a >= 0 && RHYTHM.some(([v]) => v === i.r) && month(i.m) && month(i.e)) &&
+    (q.tax === undefined || (q.tax && whole(q.tax.a) && q.tax.a >= 0 && month(q.tax.m) && whole(q.tax.s) && q.tax.s >= 0)));
+  if (!plansOk) throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
+  const seen = new Set(), known = o.v === 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
+  const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
+  const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
+  return { v: DATA_V, tx,
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v === 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
+    cats: o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })) };
+}
+let afterSave = null;                                     // Abgleich, nur in der Web-App
+let S = emptyState(), demo = false, broken = false, error = '';
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) S = checkState(JSON.parse(raw)); }
+  catch { broken = true; error = 'Die gespeicherten Daten konnten nicht gelesen werden. Es wird nichts überschrieben. Lade unter «Einstellungen» eine Sicherung.'; }
+  jump();
+}
+function jump() {
+  const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');
+  ui.month = last ? last.slice(0, 7) : thisMonth();
+}
+function save() {
+  if (demo || broken) return demo;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); error = ''; afterSave?.(); return true; }
+  catch { error = 'Achtung: Der Browser konnte die letzte Änderung nicht speichern. Bitte jetzt unter «Einstellungen» eine Sicherung speichern.'; return false; }
+}

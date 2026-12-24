@@ -26,8 +26,8 @@ def fertig(kopf, sicherheit, start, abgleich):
 w = q.parent / 'webapp'
 w.mkdir(exist_ok=True)
 seite = fertig('''<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="symbol-180.png">
+<link rel="icon" href="symbol-180.png">
 <meta name="theme-color" content="#395b64">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -35,10 +35,10 @@ seite = fertig('''<link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 ''', f"connect-src {server['url'] if server else chr(39) + 'none' + chr(39)}; manifest-src 'self'; worker-src 'self'; img-src 'self'", lies('start.js'), lies('abgleich.js').replace('/*SERVER*/', json.dumps(server)))
 (w / 'index.html').write_text(seite, encoding='utf-8')
-bilder = [(q / f'icon-{n}.png').read_bytes() for n in (180, 512)]
-for n, b in zip((180, 512), bilder): (w / f'icon-{n}.png').write_bytes(b)
+bilder = [(q / f'symbol-{n}.png').read_bytes() for n in (180, 512)]
+for n, b in zip((180, 512), bilder): (w / f'symbol-{n}.png').write_bytes(b)
 manifest = json.dumps({'id': './', 'name': 'Finanzplaner', 'short_name': 'Finanzplaner', 'lang': 'de-CH', 'start_url': './', 'scope': './', 'display': 'standalone', 'background_color': '#395b64', 'theme_color': '#395b64',
-    'icons': [{'src': 'icon-180.png', 'sizes': '180x180', 'type': 'image/png'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}]}, ensure_ascii=False)
+    'icons': [{'src': 'symbol-180.png', 'sizes': '180x180', 'type': 'image/png'}, {'src': 'symbol-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'}, {'src': 'symbol-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}]}, ensure_ascii=False)
 (w / 'manifest.webmanifest').write_text(manifest, encoding='utf-8')
 version = hashlib.sha256(seite.encode() + manifest.encode() + b''.join(bilder)).hexdigest()[:12]
 (w / 'sw.js').write_text(lies('webapp.js').replace('/*VERSION*/', version), encoding='utf-8')

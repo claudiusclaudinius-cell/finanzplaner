@@ -55,7 +55,7 @@ function go(o) {
   const back = ui.menu;
   Object.assign(ui, { open: '', shut: '', menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
-  render(); window.scrollTo(0, 0);
+  render(); window.scrollTo(0, 0); $k('page').scrollTop = 0;
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
 }
 const settle = o => { ui.opening = false; set(o); };                       // Änderung innerhalb der Ansicht: Listen nicht nochmals einblenden
@@ -79,6 +79,15 @@ async function run(k, fn) {
 window.addEventListener('storage', e => { if (e.key !== KEY || demo) return; try { S = e.newValue ? checkState(JSON.parse(e.newValue)) : emptyState(); render(); } catch { load(); render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (ui.menu || ui.pop)) { const k = ui.menu ? 'menu' : ui.pop; settle({ menu: false, pop: '' }); $k(k)?.focus(); } });
 document.addEventListener('click', e => { if (ui.pop && !e.target.closest('.pop')) settle({ pop: '' }); });
+
+/* Bildschirmtastatur: unten so viel Platz lassen, dass sich jedes Feld über die Tastatur schieben lässt */
+if (TOUCH && window.visualViewport) visualViewport.addEventListener('resize', () => {
+  const kb = Math.max(0, Math.round(innerHeight - visualViewport.height * visualViewport.scale)), open = kb > 100;
+  document.documentElement.style.setProperty('--kb', (open ? kb : 0) + 'px');
+  const f = document.activeElement;
+  if (open && f?.matches('.page input, .page select')) { const under = f.getBoundingClientRect().bottom + 24 - visualViewport.offsetTop - visualViewport.height; if (under > 0) $k('page').scrollTop += under; }
+  if (!open) window.scrollTo(0, 0);
+});
 
 /* ---------- Bausteine ---------- */
 const chf = r => 'CHF\u00a0' + money(Math.round(r / 100) * 100).slice(0, -3);      // Übersicht: ganze Franken
@@ -147,7 +156,7 @@ function render() {
   const v = ui.pre ? viewPreview() : need ? viewStart() : { monat: viewMonth, planung: viewPlan, buchungen: viewTx, verlauf: viewHistory, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
   const off = ui.menu, name = ui.pre ? 'Import prüfen' : TABS.find(t => t[0] === ui.tab)[1];
   const next = h('div', { id: 'app' },
-    h('header', { inert: off }, h('div', { class: 'wrap' },
+    h('div', { class: 'page', 'data-k': 'page' }, h('header', { inert: off }, h('div', { class: 'wrap' },
       h('div', { class: 'bar' }, h('h1', {}, need ? 'Finanzplaner' : name), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü öffnen', 'aria-expanded': String(ui.menu), 'data-k': 'menu', onclick: () => { settle({ menu: true }); setTimeout(() => $k('nav-' + ui.tab)?.focus({ preventScroll: true }), 60); } }, icon('menu'))),
       v.period && h('div', { class: 'period', 'data-k': 'period' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Zurück', 'data-k': 'prev', onclick: () => v.period[1](-1) }, icon('left')), h('span', {}, v.period[0]), h('button', { type: 'button', class: 'round', 'aria-label': 'Weiter', 'data-k': 'next', onclick: () => v.period[1](1) }, icon('right'))),
       h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, v.number), v.sub && h('p', { 'data-k': 'sub' }, v.sub))),
@@ -155,7 +164,7 @@ function render() {
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
       demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert.'), plainBtn('demo-aus', 'Beispiel beenden', () => { demo = false; S = emptyState(); load(); go({ tab: 'monat' }); }))),
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
-      v.top, h('div', { 'data-k': 'view-' + v.key }, v.body))),
+      v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
     h('div', { class: 'shade' + (ui.menu ? ' open' : ''), onclick: () => settle({ menu: false }) }),
     h('div', { class: 'layer', 'data-k': 'layer' }, h('nav', { class: 'drawer' + (ui.menu ? ' open' : ''), 'aria-label': 'Hauptmenü', inert: !ui.menu }, h('div', { class: 'bar' }, h('h2', {}, 'Finanzplaner'), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü schliessen', 'data-k': 'menu-zu', onclick: () => { settle({ menu: false }); $k('menu').focus(); } }, icon('close'))),
       TABS.map(([id, n]) => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), n)))));

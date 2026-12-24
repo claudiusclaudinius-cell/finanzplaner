@@ -148,7 +148,7 @@ function render() {
   const off = ui.menu, name = ui.pre ? 'Import prüfen' : TABS.find(t => t[0] === ui.tab)[1];
   const next = h('div', { id: 'app' },
     h('header', { inert: off }, h('div', { class: 'wrap' },
-      h('div', { class: 'bar' }, h('h1', {}, need ? 'Finanzplaner' : name), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü öffnen', 'aria-expanded': String(ui.menu), 'data-k': 'menu', onclick: () => { settle({ menu: true }); setTimeout(() => $k('nav-' + ui.tab)?.focus(), 60); } }, icon('menu'))),
+      h('div', { class: 'bar' }, h('h1', {}, need ? 'Finanzplaner' : name), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü öffnen', 'aria-expanded': String(ui.menu), 'data-k': 'menu', onclick: () => { settle({ menu: true }); setTimeout(() => $k('nav-' + ui.tab)?.focus({ preventScroll: true }), 60); } }, icon('menu'))),
       v.period && h('div', { class: 'period', 'data-k': 'period' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Zurück', 'data-k': 'prev', onclick: () => v.period[1](-1) }, icon('left')), h('span', {}, v.period[0]), h('button', { type: 'button', class: 'round', 'aria-label': 'Weiter', 'data-k': 'next', onclick: () => v.period[1](1) }, icon('right'))),
       h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, v.number), v.sub && h('p', { 'data-k': 'sub' }, v.sub))),
     h('main', { inert: off, tabindex: '-1', class: ui.opening ? 'opening' : '' }, h('div', { class: 'wrap' },
@@ -157,8 +157,8 @@ function render() {
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
       v.top, h('div', { 'data-k': 'view-' + v.key }, v.body))),
     h('div', { class: 'shade' + (ui.menu ? ' open' : ''), onclick: () => settle({ menu: false }) }),
-    h('nav', { class: 'drawer' + (ui.menu ? ' open' : ''), 'aria-label': 'Hauptmenü', inert: !ui.menu }, h('div', { class: 'bar' }, h('h2', {}, 'Finanzplaner'), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü schliessen', 'data-k': 'menu-zu', onclick: () => { settle({ menu: false }); $k('menu').focus(); } }, icon('close'))),
-      TABS.map(([id, n]) => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), n))));
+    h('div', { class: 'layer', 'data-k': 'layer' }, h('nav', { class: 'drawer' + (ui.menu ? ' open' : ''), 'aria-label': 'Hauptmenü', inert: !ui.menu }, h('div', { class: 'bar' }, h('h2', {}, 'Finanzplaner'), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü schliessen', 'data-k': 'menu-zu', onclick: () => { settle({ menu: false }); $k('menu').focus(); } }, icon('close'))),
+      TABS.map(([id, n]) => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), n)))));
   morph(document.getElementById('app'), next);
 }
 
@@ -410,7 +410,7 @@ function viewSettings() {
     typeof syncCard === 'function' && syncCard(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;
-      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen?`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
+      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen?`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
     })), h('div', {}, status('importe'))),
     h('section', {}, h('h2', {}, 'Kategorien'), h('div', { class: 'list' }, S.cats.map((c, i) => fold('k-' + c.id, i, [h('span', { class: 'name' }, c.n), h('br'), h('span', { class: 'side' }, kinds[c.k])], () => [
       field('cn-' + c.id, 'Name', c.n, v => { if (!tidy(v)) throw new Fail('cn-' + c.id, 'Bitte einen Namen eingeben', v); c.n = tidy(v); }),
@@ -426,7 +426,7 @@ function viewSettings() {
           S.cats.push({ id: 'k' + Date.now().toString(36), n, k: ui.newKind, b: 0 }); f.value = ''; return save() || demo ? 'Hinzugefügt' : null;
         }, true)))),
     h('section', {}, h('h2', {}, 'Eigene Regeln'), !S.rules.length && h('p', { class: 'side' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet die App selbst zu.'),
-      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, S.cats.find(c => c.id === r.c)?.n)], () => [plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
+      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, S.cats.find(c => c.id === r.c)?.n)], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
     !demo && h('section', {}, h('h2', {}, 'Alles löschen'), sure('weg', 'Alle Daten auf diesem Gerät löschen', typeof syncCfg === 'function' && syncCfg() ? 'Alles auf diesem Gerät löschen und den Abgleich hier beenden? Auf den anderen Geräten und verschlüsselt auf dem Server bleiben die Daten.' : 'Alle Buchungen, Budgets, Planungen und Regeln endgültig löschen? Das geht nur mit einer Sicherung wieder zurück.', 'Endgültig löschen', () => {
       try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
       if (typeof setCfg === 'function') setCfg(null);

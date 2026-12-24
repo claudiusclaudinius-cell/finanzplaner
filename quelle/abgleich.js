@@ -48,15 +48,17 @@ function flatten(s) {
   const m = new Map(), put = (k, v) => m.set(k, JSON.stringify(v));
   for (const c of s.cats) put('c:' + c.id, c);
   for (const r of s.rules) put('r:' + r.w, r);
+  for (const [k, w] of Object.entries(s.worth)) put('w:' + k, w);
   for (const x of s.imports) put('i:' + x.id, x);
   for (const t of s.tx) put('t:' + t.id, t);
   for (const [y, p] of Object.entries(s.plans)) { put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); put(`p:${y}:tax`, p.tax); for (const i of p.items) put(`p:${y}:item:${i.id}`, i); }
   return m;
 }
 function unflatten(m) {
-  const s = { v: DATA_V, tx: [], rules: [], imports: [], cats: [], plans: {} }, list = { c: s.cats, r: s.rules, i: s.imports, t: s.tx };
+  const s = { v: DATA_V, tx: [], rules: [], imports: [], cats: [], plans: {}, worth: {} }, list = { c: s.cats, r: s.rules, i: s.imports, t: s.tx };
   for (const [k, raw] of m) {
     const v = JSON.parse(raw);
+    if (k[0] === 'w') { s.worth[k.slice(2)] = v; continue; }
     if (k[0] !== 'p') { list[k[0]].push(v); continue; }
     const [, y, what] = k.split(':'), p = s.plans[y] ||= { start: 0, goal: 0, tax: noTax(), items: [] };
     if (what === 'item') p.items.push(v); else p[what] = v;
@@ -68,6 +70,8 @@ const same = (m, base) => m.size === Object.keys(base).length && [...m].every(([
 /* base = Stand beim letzten Abgleich. Eine Änderung gewinnt gegen eine Löschung. Ändern beide denselben Eintrag, gilt dieses Gerät, beim ersten Verbinden der Server. */
 function merge(base, mine, theirs, first) {
   if (!first && same(mine, base)) return theirs;
+  /* Beim Umstieg selbst ergänzte Kategorien sind keine Änderung: Budget oder Löschung vom anderen Gerät gilt. */
+  if (!first) base = { ...marks(new Map(NEW_CATS.map(c => ['c:' + c.id, JSON.stringify(c)]))), ...base };
   const out = new Map();
   for (const [k, v] of mine) {
     const w = theirs.get(k), b = base[k];
@@ -148,7 +152,7 @@ function syncCard() {
         h('div', { class: 'card pad', 'data-k': 'sync-join' }, h('h3', {}, 'Weiteres Gerät'), h('label', { class: 'field' }, h('span', {}, 'Passwort vom ersten Gerät'), h('input', { 'data-k': 'pw-in', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXXX-XXXXX-XXXXX-XXXXX-XXXXX', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('pw-in')),
           h('div', { class: 'row' }, action('sync-join-go', 'Verbinden', async () => {
             const pw = readPassword($k('pw-in').value); if (!pw) throw new Fail('pw-in', 'Das Passwort ist unvollständig oder enthält einen Tippfehler');
-            if (S.tx.length || Object.keys(S.plans).length) { joinWith = pw; return null; }
+            if (hasData(S)) { joinWith = pw; return null; }
             await syncJoin(pw); return 'Verbunden';
           }, false, broken)))));
   const when = c.at ? new Date(c.at).toLocaleString('de-CH', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';

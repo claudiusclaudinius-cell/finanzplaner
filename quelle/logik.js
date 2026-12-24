@@ -5,9 +5,9 @@ const START_CATS = [
   ['lohn', 'Lohn', 'ein'], ['ein', 'Übrige Einnahmen', 'ein'],
   ['wohnen', 'Wohnen', 'aus'], ['lebensmittel', 'Lebensmittel', 'aus'], ['restaurant', 'Restaurant', 'aus'],
   ['verkehr', 'Verkehr', 'aus'], ['gesundheit', 'Gesundheit', 'aus'], ['versicherung', 'Versicherungen', 'aus'],
-  ['telekom', 'Telefon und Internet', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'],
+  ['telekom', 'Telefon und Internet', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'], ['reisen', 'Reisen', 'aus'],
   ['einkauf', 'Einkäufe', 'aus'], ['bargeld', 'Bargeld', 'aus'], ['gebuehren', 'Bankgebühren', 'aus'],
-  [OPEN, 'Nicht zugeordnet', 'aus'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
+  [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
 ];
 const START_WORDS = {
   lohn: 'lohn,lohnzahlung,salär,gehalt,salaire',
@@ -20,15 +20,17 @@ const START_WORDS = {
   telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile',
   steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer',
   freizeit: 'netflix,spotify,disney,kino,theater,fitness,museum,steam',
+  reisen: 'hotel,hostel,jugendherberge,camping,airbnb,booking.com,expedia,ebookers,agoda,trivago,hotelplan,kuoni,tui,interrail,eurostar,flixbus,swiss international,swiss air lines,swiss.com,edelweiss air,helvetic airways,easyjet,ryanair,lufthansa,eurowings,wizz air,klm,air france,british airways,austrian airlines',
   einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city',
   bargeld: 'bancomat,bargeldbezug,barbezug,geldautomat',
   gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr',
+  anlegen: 'anlagekonto,kontoübertrag anlagekonto,anlagesparplan,fondssparplan,fondskauf,wertschriftenkauf,raiffeisen rio,swissquote,saxo bank,true wealth,truewealth,selma finance,findependent,inyova,degiro,interactive brokers',
   umbuchung: 'kontoübertrag,eigenübertrag,übertrag eigenes konto',
 };
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 3;
+const DATA_V = 4;
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -47,8 +49,21 @@ function addTx(list, incoming) {
   }
   return list;
 }
+/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
+const NEW_CATS = ['reisen', 'anlegen'].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
+function ownCat(cats, id) {
+  const d = NEW_CATS.find(c => c.id === id);
+  return cats.find(c => c.id === id) || (d && cats.find(c => c.k !== 'ein' && c.n.trim().toLowerCase() === d.n.toLowerCase()));
+}
+function withNewCats(cats) {
+  const out = [...cats], put = (id, at) => { if (!ownCat(cats, id)) out.splice(at < 0 ? out.length : at, 0, { ...NEW_CATS.find(c => c.id === id) }); };
+  const i = out.findIndex(c => c.id === 'freizeit');
+  put('reisen', i < 0 ? out.findIndex(c => c.id === OPEN) : i + 1); put('anlegen', out.findIndex(c => c.id === 'umbuchung'));
+  const own = ownCat(cats, 'anlegen');                    // selbst angelegtes «Geld anlegen» zählt ab jetzt auch nicht mehr als Ausgabe
+  return out.map(c => c === own ? { ...c, k: 'anlage' } : c);
+}
 function emptyState() {
-  return { v: DATA_V, tx: [], rules: [], imports: [], plans: {}, cats: START_CATS.map(([id, n, k]) => ({ id, n, k, b: 0 })) };
+  return { v: DATA_V, tx: [], rules: [], imports: [], plans: {}, worth: {}, cats: START_CATS.map(([id, n, k]) => ({ id, n, k, b: 0 })) };
 }
 
 /* ---------- Zahlen und Daten (Beträge immer in ganzen Rappen) ---------- */
@@ -250,7 +265,7 @@ function hasWord(text, w) {
   return re.test(text);
 }
 function catOf(s, t) {
-  const get = id => s.cats.find(c => c.id === id);
+  const get = id => s.cats.find(c => c.id === id) || ownCat(s.cats, id);
   if (t.c && get(t.c)) return get(t.c);
   const low = t.t.toLowerCase();
   const pick = list => list.filter(r => get(r.c) && hasWord(low, r.w)).sort((a, b) => b.w.length - a.w.length)[0];
@@ -259,14 +274,14 @@ function catOf(s, t) {
   return (r && get(r.c)) || (t.a > 0 && get('ein')) || get(OPEN);
 }
 function sums(s, month) {
-  const by = new Map(s.cats.map(c => [c.id, 0])); let inn = 0, out = 0, open = 0, n = 0;
+  const by = new Map(s.cats.map(c => [c.id, 0])); let inn = 0, out = 0, inv = 0, open = 0, n = 0;
   for (const t of s.tx) if (t.d.startsWith(month)) {
     const c = catOf(s, t); n++;
     by.set(c.id, by.get(c.id) + t.a);
-    if (c.k === 'ein') inn += t.a; else if (c.k === 'aus') out -= t.a;
+    if (c.k === 'ein') inn += t.a; else if (c.k === 'aus') out -= t.a; else if (c.k === 'anlage') inv -= t.a;
     if (c.id === OPEN) open++;
   }
-  return { by, inn, out, open, n };
+  return { by, inn, out, inv, open, n, rest: inn - out - inv };
 }
 const FILLER = /^(einkauf|kartenzahlung|zahlung|debitkarte|kreditkarte|karte|e-banking|auftrag|dauerauftrag|gutschrift|belastung|lastschrift|vergütung|twint|maestro|visa|mastercard|debit|zu|gunsten|an|von|vom|nr\.?|chf|mobile|ebill|online|ag|gmbh|sa)$/i;
 function guessWord(text) {
@@ -277,6 +292,14 @@ function guessWord(text) {
   }
   return words.join(' ');
 }
+
+/* ---------- Vermögen: von Hand eingetragene Stände, seither mit den Buchungen fortgeschrieben ---------- */
+const today = () => thisMonth() + '-' + String(new Date().getDate()).padStart(2, '0');
+function worthNow(s) {
+  const kind = t => catOf(s, t).k, one = (w, f) => { if (!w) return null; const since = s.tx.filter(t => t.d > w.d).reduce((n, t) => n + f(t), 0); return { ...w, since, now: w.a + since }; };
+  return { bank: one(s.worth.bank, t => t.a), inv: one(s.worth.inv, t => kind(t) === 'anlage' ? -t.a : 0) };
+}
+const hasData = s => s.tx.length > 0 || Object.keys(s.plans).length > 0 || Object.keys(s.worth).length > 0;
 
 /* ---------- Jahresplanung ---------- */
 const noTax = () => ({ a: 0, m: 1, s: 0 });   // Steuerrückstellung: pro Monat, ab Monat, schon zurückgelegt
@@ -291,10 +314,10 @@ const hasPlan = (s, y) => !!s.plans[y]?.items.some(i => i.a > 0);
 function planMonths(s, y) {
   const p = s.plans[y], kind = new Map(s.cats.map(c => [c.id, c.k])); let bal = p.start, tax = p.tax.s;
   return MONTHS.map((_, x) => {
-    const sum = { ein: 0, aus: 0, neutral: 0 };
+    const sum = { ein: 0, aus: 0, anlage: 0, neutral: 0 };
     let paid = 0;
     for (const i of p.items) { sum[kind.get(i.c)] += due(i, x + 1); if (i.c === 'steuern') paid += due(i, x + 1); }
-    bal += sum.ein - sum.aus - sum.neutral;
+    bal += sum.ein - sum.aus - sum.anlage - sum.neutral;
     tax = Math.max(0, tax + (x + 1 >= p.tax.m ? p.tax.a : 0) - paid);   // Steuerzahlungen brauchen zuerst die Rückstellung auf
     return { m: x + 1, ...sum, bal, tax, free: bal - tax };
   });
@@ -332,7 +355,8 @@ function suggest(s) {
 const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mietkaution', 'wohnen', 12, 1, 'neu'], ['Umzug und Einrichtung', 'wohnen', 12, 1, 'neu'], ['Strom und Nebenkosten', 'wohnen', 1, 1], ['Serafe', 'wohnen', 12, 1],
   ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'restaurant', 1, 1, 'job'], ['Verkehr', 'verkehr', 1, 1], ['Arbeitsweg', 'verkehr', 1, 1, 'job'],
   ['Krankenkasse', 'gesundheit', 1, 1], ['Franchise und Selbstbehalt', 'gesundheit', 12, 6], ['Hausrat und Haftpflicht', 'versicherung', 12, 1], ['Telefon und Internet', 'telekom', 1, 1], ['Bankgebühren', 'gebuehren', 1, 1],
-  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Ferien', 'freizeit', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1]];
+  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Ferien', 'reisen', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1], ['Geld anlegen', 'anlegen', 1, 1]];
+const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || (c === 'reisen' ? 'freizeit' : c), ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
 /* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
 const nextItems = items => items.filter(i => i.r === 12 || i.e === 12).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
@@ -341,7 +365,7 @@ const nextItems = items => items.filter(i => i.r === 12 || i.e === 12).map(({ id
 const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];
 function suggestDaily(s) {
   const kind = new Map(s.cats.map(c => [c.id, c.k])), daily = suggest(s).filter(i => kind.get(i.c) === 'aus' && !FIXED.includes(i.c)), have = new Set(daily.map(i => i.c));
-  const blank = TEMPLATE.filter(([, c, , , k]) => kind.has(c) && (!have.has(c) || k)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 }));
+  const blank = templateFor(s).filter(([, c, , , k]) => kind.has(c) && (!have.has(c) || k)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 }));
   return [...blank, ...daily];
 }
 /* Neue Stelle: Monatslohn ab Startmonat, 13. Monatslohn anteilig nach gearbeiteten Monaten */
@@ -349,21 +373,22 @@ const newJob = (net, from, extra) => [{ n: 'Lohn netto', c: 'lohn', a: net, r: 1
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
-    o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
+    o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
   const plans = ok ? o.plans ?? {} : null, month = x => Number.isInteger(x) && x >= 1 && x <= 12, whole = Number.isSafeInteger;
   const plansOk = ok && typeof plans === 'object' && !Array.isArray(plans) && Object.entries(plans).every(([y, q]) => /^\d{4}$/.test(y) && q && whole(q.start) && whole(q.goal) && q.goal >= 0 && Array.isArray(q.items) &&
     q.items.every(i => i && str(i.n) && o.cats.some(c => c.id === i.c) && whole(i.a) && i.a >= 0 && RHYTHM.some(([v]) => v === i.r) && month(i.m) && month(i.e)) &&
     (q.tax === undefined || (q.tax && whole(q.tax.a) && q.tax.a >= 0 && month(q.tax.m) && whole(q.tax.s) && q.tax.s >= 0)));
-  if (!plansOk) throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
-  const seen = new Set(), known = o.v === 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
+  const worth = ok && o.worth || {}, worthOk = ['bank', 'inv'].every(k => worth[k] === undefined || (worth[k] && whole(worth[k].a) && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(worth[k].d)));
+  if (!plansOk || !worthOk) throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
+  const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
-  return { v: DATA_V, tx,
-    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v === 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
-    cats: o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })) };
+  return { v: DATA_V, tx, worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
+    cats: (o.v < 4 ? withNewCats : x => x)(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b }))) };
 }
 let afterSave = null;                                     // Abgleich, nur in der Web-App
 let S = emptyState(), demo = false, broken = false, error = '';

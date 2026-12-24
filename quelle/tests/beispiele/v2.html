@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<!-- Diese Regel verbietet der Seite jede Verbindung ins Internet. Nicht entfernen. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finanzplaner</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: #000; font: 18px/1.45 "Times New Roman", Times, serif; }
+#app { max-width: 1120px; margin: 0 auto; padding: 40px 24px 80px; }
+h1 { font-size: 34px; margin: 0; font-weight: bold; }
+h2 { font-size: 24px; margin: 44px 0 12px; }
+h3 { font-size: 19px; margin: 28px 0 4px; }
+.plan input, .plan select { padding: 5px 8px; }
+.plan select { max-width: 150px; }
+.plan th, .plan td { padding-right: 8px; }
+.plan th.num:nth-child(3), .plan td:nth-child(3) { padding-right: 18px; }
+p { margin: 0 0 12px; max-width: 70ch; }
+.muted { color: #595959; }
+button, input, select { font: inherit; color: inherit; border: 0; border-radius: 3px; background: #efefef; padding: 6px 12px; }
+button { cursor: pointer; }
+button:hover { background: #ddd; }
+button.main { background: #000; color: #fff; }
+button.main:hover { background: #333; }
+button.main:disabled { background: #767676; cursor: default; }
+button.link { background: none; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+nav { display: flex; flex-wrap: wrap; gap: 24px; margin: 20px 0 8px; }
+nav button { background: none; padding: 4px 0; color: #595959; }
+nav button:hover { background: none; color: #000; }
+nav button[aria-current=page] { color: #000; font-weight: bold; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
+.tiles { display: flex; flex-wrap: wrap; gap: 16px 64px; margin: 24px 0 8px; }
+.tiles b { display: block; font-size: 32px; line-height: 1.2; }
+.note { background: #efefef; padding: 14px 18px; margin: 16px 0; border-radius: 3px; }
+.note p:last-child, .note .row:last-child { margin-bottom: 0; }
+.note > .row:first-child { margin-top: 0; }
+.note button:not(.main), .note input, .note select { background: #fff; }
+.note button:not(.main):hover { background: #ddd; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 7px 16px 7px 0; vertical-align: baseline; }
+th:last-child, td:last-child { padding-right: 0; }
+.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td input.num { width: 110px; padding: 3px 8px; }
+.text { overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.total td { font-weight: bold; padding-top: 16px; }
+.barcell { width: 28%; min-width: 120px; vertical-align: middle; }
+.bar { height: 10px; background: #e2e2e2; border-radius: 0 4px 4px 0; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #000; border-radius: 0 4px 4px 0; }
+.plain { background: none; margin: 2px 0; }
+.bar i.grey { background: #8c8c8c; }
+.key { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 2px; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<noscript>Bitte JavaScript im Browser erlauben. Der Finanzplaner läuft vollständig auf diesem Computer.</noscript>
+<script>
+'use strict';
+
+/* ---------- Grunddaten ---------- */
+const KEY = 'finanzplaner-daten-v1';
+const OPEN = 'offen';
+const START_CATS = [
+  ['lohn', 'Lohn', 'ein'], ['ein', 'Übrige Einnahmen', 'ein'],
+  ['wohnen', 'Wohnen', 'aus'], ['lebensmittel', 'Lebensmittel', 'aus'], ['restaurant', 'Restaurant', 'aus'],
+  ['verkehr', 'Verkehr', 'aus'], ['gesundheit', 'Gesundheit', 'aus'], ['versicherung', 'Versicherungen', 'aus'],
+  ['telekom', 'Telefon und Internet', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'],
+  ['einkauf', 'Einkäufe', 'aus'], ['bargeld', 'Bargeld', 'aus'], ['gebuehren', 'Bankgebühren', 'aus'],
+  [OPEN, 'Nicht zugeordnet', 'aus'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
+];
+const START_WORDS = {
+  lohn: 'lohn,lohnzahlung,salär,gehalt,salaire',
+  wohnen: 'miete,mietzins,hypothek,hypothekarzins,nebenkosten,ewz,ekz,bkw,serafe',
+  lebensmittel: 'migros,coop,denner,aldi,lidl,volg,spar,bäckerei,metzgerei,alnatura',
+  restaurant: 'restaurant,mcdonald,burger king,starbucks,café,cafe,pizzeria,takeaway,just eat,uber eats,migros restaurant,coop restaurant',
+  verkehr: 'sbb,zvv,bls,postauto,mobility,uber,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt',
+  gesundheit: 'apotheke,arzt,arztpraxis,zahnarzt,spital,amavita,sunstore,krankenkasse,css,helsana,swica,sanitas,concordia,visana,kpt,assura,sympany,groupe mutuel',
+  versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise',
+  telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile',
+  steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer',
+  freizeit: 'netflix,spotify,disney,kino,theater,fitness,museum,steam',
+  einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city',
+  bargeld: 'bancomat,bargeldbezug,barbezug,geldautomat',
+  gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr',
+  umbuchung: 'kontoübertrag,eigenübertrag,übertrag eigenes konto',
+};
+const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+function emptyState() {
+  return { v: 2, next: 1, tx: [], rules: [], imports: [], plans: {}, cats: START_CATS.map(([id, n, k]) => ({ id, n, k, b: 0 })) };
+}
+
+/* ---------- Zahlen und Daten (Beträge immer in ganzen Rappen) ---------- */
+function money(r, plus) {
+  const s = String(Math.abs(r)).padStart(3, '0');
+  return (r < 0 ? '−' : plus && r > 0 ? '+' : '') + s.slice(0, -2).replace(/\B(?=(\d{3})+$)/g, "'") + '.' + s.slice(-2);
+}
+function parseAmount(raw) {
+  let s = String(raw ?? '').replace(/[\s\u00a0\u202f'’‘`´]/g, '').replace(/[−–]/g, '-').replace(/CHF|EUR|USD|Fr\.?/gi, '');
+  if (!s) return null;
+  let sign = 1;
+  if (/^[+-]/.test(s)) { if (s[0] === '-') sign = -1; s = s.slice(1); }
+  else if (/[+-]$/.test(s)) { if (s.endsWith('-')) sign = -1; s = s.slice(0, -1); }
+  const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
+  if (lastDot >= 0 && lastComma >= 0) {
+    const [dec, tho] = lastDot > lastComma ? ['.', ','] : [',', '.'];
+    s = s.split(tho).join('').replace(dec, '.');
+  } else s = s.replace(',', '.');
+  const m = /^(\d+)(?:\.(\d{0,2})0*)?$/.exec(s);          // drei echte Nachkommastellen wären mehrdeutig
+  if (!m) return null;
+  return sign * (Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0'))) || 0;
+}
+function parseDate(raw) {
+  const s = String(raw ?? '').trim();
+  let y, m, d, x;
+  if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(s))) [, y, m, d] = x;
+  else if ((x = /^(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/.exec(s))) { [, d, m, y] = x; if (y.length === 2) y = '20' + y; }
+  else return null;
+  const t = new Date(Date.UTC(+y, m - 1, +d));
+  if (t.getUTCMonth() !== m - 1 || t.getUTCDate() !== +d) return null;
+  return t.toISOString().slice(0, 10);
+}
+const showDate = d => d.slice(8) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
+const showMonth = m => MONTHS[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
+function shiftMonth(m, n) {
+  const i = +m.slice(0, 4) * 12 + +m.slice(5) - 1 + n;
+  return String(Math.floor(i / 12)).padStart(4, '0') + '-' + String(i % 12 + 1).padStart(2, '0');
+}
+const thisMonth = () => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); };
+
+/* ---------- Kontoauszug lesen ---------- */
+function decode(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); }
+  catch { return new TextDecoder('windows-1252').decode(b); }
+}
+function splitCsv(text, sep) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c !== '"') f += c;
+      else if (text[i + 1] === '"') { f += '"'; i++; }
+      else q = false;
+    } else if (c === '"' && f === '') q = true;
+    else if (c === sep) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+const COLS = {
+  date: ['datum', 'booked at', 'buchungsdatum', 'buchung', 'date', 'data', 'valuta', 'valuta date', 'valutadatum'],
+  text: ['details', 'text', 'buchungstext', 'beschreibung', 'mitteilung', 'avisierungstext', 'détails', 'texte', 'dettagli', 'testo'],
+  amount: ['betrag in chf', 'credit/debit amount', 'betrag chf', 'betrag', 'amount', 'montant en chf', 'montant', 'importo in chf', 'importo'],
+  debit: ['belastung', 'belastung chf', 'belastung in chf', 'lastschrift', 'lastschrift in chf', 'soll', 'debit'],
+  credit: ['gutschrift', 'gutschrift chf', 'gutschrift in chf', 'haben', 'credit'],
+};
+function findCols(cells) {
+  const names = cells.map(c => c.replace(/^\ufeff/, '').trim().toLowerCase().replace(/\s+/g, ' '));
+  const map = {};
+  for (const [k, list] of Object.entries(COLS)) {
+    const hit = list.find(a => names.includes(a));
+    map[k] = hit ? names.indexOf(hit) : -1;
+  }
+  if (map.amount >= 0) map.debit = map.credit = -1;
+  map.ok = map.date >= 0 && map.text >= 0 && (map.amount >= 0 || (map.debit >= 0 && map.credit >= 0));
+  return map;
+}
+function openCsv(text) {
+  text = text.replace(/^\ufeff/, '').replace(/^sep=.\r?\n/i, '');
+  let best = null;
+  for (const sep of [';', ',', '\t', '|']) {
+    const rows = splitCsv(text, sep);
+    for (let i = 0; i < Math.min(rows.length, 30); i++) {
+      const map = findCols(rows[i]);
+      if (map.ok) return { rows, head: i, map };
+    }
+    const width = Math.max(0, ...rows.slice(0, 50).map(r => r.length));
+    if (!best || width > best.width) best = { width, rows };
+  }
+  if (!best || best.width < 2) throw new Error('In dieser Datei wurde keine Tabelle gefunden.');
+  const head = best.rows.findIndex(r => r.length === best.width);
+  return { rows: best.rows, head, map: findCols(best.rows[head]) };
+}
+const many = (n, one, more) => n + ' ' + (n === 1 ? one : more);
+const tidy = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+function readCsv({ rows, head, map }) {
+  const out = [], bad = []; let zero = 0;
+  const names = rows[head].map(c => tidy(c).toLowerCase());
+  const cur = names.findIndex(n => ['währung', 'waehrung', 'currency', 'monnaie', 'valuta/währung'].includes(n));
+  const inChf = map.amount >= 0 && /chf/.test(names[map.amount]);
+  const plain = names.findIndex(n => n === 'betrag');
+  let last = null;
+  for (let i = head + 1; i < rows.length; i++) {
+    const r = rows[i], at = k => map[k] >= 0 ? r[map[k]] ?? '' : '';
+    const d = parseDate(at('date')), t = tidy(at('text'));
+    if (!tidy(at('date'))) { if (last && t) last.t += ' ' + t; continue; }   // Zusatzzeile zur Buchung darüber
+    let a;
+    if (map.amount >= 0) {
+      a = parseAmount(at('amount'));
+      const isChf = cur < 0 || /^(chf)?$/i.test(tidy(r[cur]));
+      if (inChf && a === null && !tidy(at('amount')) && isChf && plain >= 0) a = parseAmount(r[plain]);
+      if (!inChf && !isChf) a = null;                                          // Fremdwährung ohne CHF-Betrag
+    } else {
+      const de = tidy(at('debit')) ? parseAmount(at('debit')) : 0, cr = tidy(at('credit')) ? parseAmount(at('credit')) : 0;
+      a = de === null || cr === null || (!tidy(at('debit')) && !tidy(at('credit'))) ? null : Math.abs(cr) - Math.abs(de);
+    }
+    last = { d, t, a };
+    if (!d || a === null) bad.push({ line: i + 1, cells: r.join(' | ') });
+    else if (a === 0) zero++;
+    else out.push(last);
+  }
+  return { tx: out, bad, zero };
+}
+function readCamt(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Die XML-Datei ist beschädigt oder unvollständig.');
+  const all = (n, name) => [...n.getElementsByTagNameNS('*', name)];
+  const kid = (n, name) => n && [...n.children].find(c => c.localName === name);
+  if (all(doc, 'BkToCstmrDbtCdtNtfctn').length) throw new Error('Das ist eine CAMT.054-Datei (nur einzelne Anzeigen). Bitte CAMT.053 (Kontoauszug) herunterladen.');
+  if (!all(doc, 'BkToCstmrStmt').length && !all(doc, 'BkToCstmrAcctRpt').length) throw new Error('Diese XML-Datei ist kein Kontoauszug im Format CAMT.053.');
+  const out = [], bad = []; let zero = 0, pending = 0;
+  all(doc, 'Ntry').forEach((n, i) => {
+    const sts = kid(n, 'Sts');
+    if (sts && tidy(sts.textContent) === 'PDNG') { pending++; return; }
+    const amt = kid(n, 'Amt'), dir = tidy(kid(n, 'CdtDbtInd')?.textContent);
+    const day = kid(n, 'BookgDt') || kid(n, 'ValDt');
+    const d = parseDate(tidy(day?.textContent)), raw = parseAmount(amt?.textContent);
+    const ccy = amt?.getAttribute('Ccy') || 'CHF';
+    const parts = [tidy(kid(n, 'AddtlNtryInf')?.textContent)];
+    const det = all(n, 'TxDtls');
+    for (const x of det.slice(0, 5)) {
+      const side = all(x, dir === 'DBIT' ? 'Cdtr' : 'Dbtr')[0];
+      parts.push(tidy(side && all(side, 'Nm')[0]?.textContent), ...all(x, 'Ustrd').map(u => tidy(u.textContent)), tidy(kid(x, 'AddtlTxInf')?.textContent));
+    }
+    const t = [...new Set(parts.filter(Boolean))].join(' ');
+    if (!d || raw === null || ccy !== 'CHF' || !['CRDT', 'DBIT'].includes(dir)) bad.push({ line: i + 1, cells: [tidy(day?.textContent), ccy, tidy(amt?.textContent), t].join(' | ') });
+    else if (raw === 0) zero++;
+    else out.push({ d, t, a: dir === 'DBIT' ? -raw : raw });
+  });
+  /* Kontrolle: Anfangssaldo + Buchungen = Schlusssaldo */
+  let balance = null;
+  for (const st of [...all(doc, 'Stmt'), ...all(doc, 'Rpt')]) {
+    const bal = code => {
+      const b = all(st, 'Bal').find(x => tidy(all(x, 'Cd')[0]?.textContent) === code), a = b && parseAmount(kid(b, 'Amt')?.textContent);
+      return b && a !== null ? a * (tidy(kid(b, 'CdtDbtInd')?.textContent) === 'DBIT' ? -1 : 1) : null;
+    };
+    const from = bal('OPBD') ?? bal('PRCD'), to = bal('CLBD');
+    if (from === null || to === null) continue;
+    const sum = all(st, 'Ntry').reduce((n, e) => tidy(kid(e, 'Sts')?.textContent) === 'PDNG' ? n : n + (parseAmount(kid(e, 'Amt')?.textContent) || 0) * (tidy(kid(e, 'CdtDbtInd')?.textContent) === 'DBIT' ? -1 : 1), 0);
+    balance = balance !== false && from + sum === to;
+  }
+  return { tx: out, bad, zero, pending, balance };
+}
+const txKey = t => t.d + '|' + t.a + '|' + t.t.toLowerCase();
+/* Gleiche Buchungen werden gezählt, damit zwei echte, identische Käufe am selben Tag erhalten bleiben. */
+function onlyNew(existing, incoming) {
+  const count = new Map(), loose = new Map(), fresh = []; let known = 0, similar = 0;
+  for (const t of existing) {
+    count.set(txKey(t), (count.get(txKey(t)) || 0) + 1);
+    loose.set(t.d + '|' + t.a, (loose.get(t.d + '|' + t.a) || 0) + 1);
+  }
+  const rest = [];
+  for (const t of incoming) {
+    const n = count.get(txKey(t)) || 0;
+    if (n) { count.set(txKey(t), n - 1); loose.set(t.d + '|' + t.a, loose.get(t.d + '|' + t.a) - 1); known++; } else rest.push(t);
+  }
+  for (const t of rest) {
+    const k = t.d + '|' + t.a, n = loose.get(k) || 0;
+    if (n) { loose.set(k, n - 1); similar++; }
+    fresh.push(t);
+  }
+  return { fresh, known, similar };
+}
+
+/* ---------- Kategorien ---------- */
+const reCache = new Map();
+function hasWord(text, w) {
+  let re = reCache.get(w);
+  if (!re) {
+    const e = w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    re = new RegExp('(^|[^\\p{L}\\p{N}])' + e + (w.length <= 5 ? '(?![\\p{L}\\p{N}])' : ''), 'u');
+    reCache.set(w, re);
+  }
+  return re.test(text);
+}
+function catOf(s, t) {
+  const get = id => s.cats.find(c => c.id === id);
+  if (t.c && get(t.c)) return get(t.c);
+  const low = t.t.toLowerCase();
+  const pick = list => list.filter(r => get(r.c) && hasWord(low, r.w)).sort((a, b) => b.w.length - a.w.length)[0];
+  let r = pick(s.rules);
+  if (!r) r = t.a > 0 ? pick(WORDS.filter(x => x.c === 'lohn')) || pick(WORDS) : pick(WORDS.filter(x => x.c !== 'lohn'));
+  return (r && get(r.c)) || (t.a > 0 && get('ein')) || get(OPEN);
+}
+function sums(s, month) {
+  const by = new Map(s.cats.map(c => [c.id, 0])); let inn = 0, out = 0, open = 0, n = 0;
+  for (const t of s.tx) if (t.d.startsWith(month)) {
+    const c = catOf(s, t); n++;
+    by.set(c.id, by.get(c.id) + t.a);
+    if (c.k === 'ein') inn += t.a; else if (c.k === 'aus') out -= t.a;
+    if (c.id === OPEN) open++;
+  }
+  return { by, inn, out, open, n };
+}
+const FILLER = /^(einkauf|kartenzahlung|zahlung|debitkarte|kreditkarte|karte|e-banking|auftrag|dauerauftrag|gutschrift|belastung|lastschrift|vergütung|twint|maestro|visa|mastercard|debit|zu|gunsten|an|von|vom|nr\.?|chf|mobile|ebill|online|ag|gmbh|sa)$/i;
+function guessWord(text) {
+  const words = [];
+  for (const w of text.split(/[\s,;]+/)) {
+    if (/\d/.test(w) || FILLER.test(w) || !/\p{L}/u.test(w)) { if (words.length) break; continue; }
+    words.push(w); if (words.length === 2) break;
+  }
+  return words.join(' ');
+}
+
+/* ---------- Jahresplanung ---------- */
+const noTax = () => ({ a: 0, m: 1, s: 0 });   // Steuerrückstellung: pro Monat, ab Monat, schon zurückgelegt
+const RHYTHM = [[1, 'jeden Monat'], [2, 'alle 2 Monate'], [3, 'alle 3 Monate'], [6, 'alle 6 Monate'], [12, 'einmal im Jahr']];
+/* Betrag eines Postens im Monat m (1 bis 12). i.m = erster Monat, i.e = letzter Monat */
+function due(i, m) {
+  if (i.r === 12) return m === i.m ? i.a : 0;
+  return m >= i.m && m <= i.e && (m - i.m) % i.r === 0 ? i.a : 0;
+}
+const yearSum = i => { let n = 0; for (let m = 1; m <= 12; m++) n += due(i, m); return n; };
+const hasPlan = (s, y) => !!s.plans[y]?.items.some(i => i.a > 0);
+function planMonths(s, y) {
+  const p = s.plans[y], kind = new Map(s.cats.map(c => [c.id, c.k])); let bal = p.start, tax = p.tax.s;
+  return MONTHS.map((_, x) => {
+    const sum = { ein: 0, aus: 0, neutral: 0 };
+    let paid = 0;
+    for (const i of p.items) { sum[kind.get(i.c)] += due(i, x + 1); if (i.c === 'steuern') paid += due(i, x + 1); }
+    bal += sum.ein - sum.aus - sum.neutral;
+    tax = Math.max(0, tax + (x + 1 >= p.tax.m ? p.tax.a : 0) - paid);   // Steuerzahlungen brauchen zuerst die Rückstellung auf
+    return { m: x + 1, ...sum, bal, tax, free: bal - tax };
+  });
+}
+/* Geplanter Betrag je Kategorie für einen Monat, oder null, wenn es für das Jahr keinen Plan gibt */
+function planBudget(s, month) {
+  const y = month.slice(0, 4); if (!hasPlan(s, y)) return null;
+  const by = new Map();
+  for (const i of s.plans[y].items) by.set(i.c, (by.get(i.c) || 0) + due(i, +month.slice(5)));
+  return by;
+}
+function basisMonths(s) {
+  const ms = [...new Set(s.tx.map(t => t.d.slice(0, 7)))].sort();
+  if (!ms.length) return [];
+  const all = []; for (let m = ms[0]; m <= ms.at(-1); m = shiftMonth(m, 1)) all.push(m);
+  return (all.length > 2 ? all.slice(1, -1) : all).slice(-12);      // erster und letzter Monat sind oft unvollständig
+}
+function suggest(s) {
+  const months = basisMonths(s), n = months.length, out = [];
+  if (!n) return out;
+  const per = months.map(m => sums(s, m)), round = v => Math.round(v / 500) * 500;
+  const add = (name, c, a, r, m) => { if (round(a) > 0) out.push({ n: name, c, a: round(a), r, m, e: 12 }); };
+  for (const c of s.cats) {
+    if (c.k === 'neutral') continue;
+    const v = per.map(x => Math.max(0, x.by.get(c.id) * (c.k === 'ein' ? 1 : -1))), used = v.filter(x => x > 0).length;
+    const name = c.id === OPEN ? 'Übriges' : c.n;
+    if (n >= 6 && used * 3 <= n) { v.forEach((x, i) => add(name, c.id, x, 12, +months[i].slice(5))); continue; }
+    const mid = [...v].sort((a, b) => a - b)[n >> 1], top = Math.max(...v);
+    if (c.k === 'ein' && n >= 6 && mid > 0 && top > 1.6 * mid) { add(name, c.id, mid, 1, 1); add(name + ', Sonderzahlung', c.id, top - mid, 12, +months[v.indexOf(top)].slice(5)); }
+    else add(name, c.id, v.reduce((a, b) => a + b, 0) / n, 1, 1);
+  }
+  return out;
+}
+/* Name, Kategorie, Rhythmus, Monat, Art: 'job' = beginnt mit der Stelle, 'neu' = immer zum Ausfüllen anbieten */
+const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mietkaution', 'wohnen', 12, 1, 'neu'], ['Umzug und Einrichtung', 'wohnen', 12, 1, 'neu'], ['Strom und Nebenkosten', 'wohnen', 1, 1], ['Serafe', 'wohnen', 12, 1],
+  ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'restaurant', 1, 1, 'job'], ['Verkehr', 'verkehr', 1, 1], ['Arbeitsweg', 'verkehr', 1, 1, 'job'],
+  ['Krankenkasse', 'gesundheit', 1, 1], ['Franchise und Selbstbehalt', 'gesundheit', 12, 6], ['Hausrat und Haftpflicht', 'versicherung', 12, 1], ['Telefon und Internet', 'telekom', 1, 1], ['Bankgebühren', 'gebuehren', 1, 1],
+  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Ferien', 'freizeit', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1]];
+const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
+/* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
+const nextItems = items => items.filter(i => i.r === 12 || i.e === 12).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
+
+/* Alltag aus den Buchungen, Einnahmen und Fixkosten als leere Posten zum Ausfüllen */
+const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];
+function suggestDaily(s) {
+  const kind = new Map(s.cats.map(c => [c.id, c.k])), daily = suggest(s).filter(i => kind.get(i.c) === 'aus' && !FIXED.includes(i.c)), have = new Set(daily.map(i => i.c));
+  const blank = TEMPLATE.filter(([, c, , , k]) => kind.has(c) && (!have.has(c) || k)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 }));
+  return [...blank, ...daily];
+}
+/* Neue Stelle: Monatslohn ab Startmonat, 13. Monatslohn anteilig nach gearbeiteten Monaten */
+const newJob = (net, from, extra) => [{ n: 'Lohn netto', c: 'lohn', a: net, r: 1, m: from, e: 12 }, ...(extra ? [{ n: from > 1 ? '13. Monatslohn, anteilig' : '13. Monatslohn', c: 'lohn', a: Math.round(net * (13 - from) / 12), r: 12, m: 12, e: 12 }] : [])];
+
+/* ---------- Speicher: nur dieser Browser auf diesem Computer ---------- */
+function checkState(o) {
+  const str = x => typeof x === 'string', ok = o && (o.v === 1 || o.v === 2) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+    o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
+    o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
+    o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
+  const plans = ok ? o.plans ?? {} : null, month = x => Number.isInteger(x) && x >= 1 && x <= 12, whole = Number.isSafeInteger;
+  const plansOk = ok && typeof plans === 'object' && !Array.isArray(plans) && Object.entries(plans).every(([y, q]) => /^\d{4}$/.test(y) && q && whole(q.start) && whole(q.goal) && q.goal >= 0 && Array.isArray(q.items) &&
+    q.items.every(i => i && str(i.n) && o.cats.some(c => c.id === i.c) && whole(i.a) && i.a >= 0 && RHYTHM.some(([v]) => v === i.r) && month(i.m) && month(i.e)) &&
+    (q.tax === undefined || (q.tax && whole(q.tax.a) && q.tax.a >= 0 && month(q.tax.m) && whole(q.tax.s) && q.tax.s >= 0)));
+  if (!plansOk) throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
+  const items = Object.values(plans).reduce((n, q) => n + q.items.length, 0); let pid = 1;
+  const tx = o.tx.map((t, i) => ({ id: i + 1, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: Number(t.i) || 0 }));
+  const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: Number(x.id) || 0, n: String(x.n), at: String(x.at) }));
+  return { v: 2, next: Math.max(tx.length, items, ...imports.map(x => x.id), 0) + 1, tx,
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map(i => ({ id: pid++, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
+    cats: o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })) };
+}
+let S = emptyState(), demo = false, broken = false, error = '';
+let ui = { tab: 'monat', month: thisMonth(), q: '', cat: '', all: false, limit: 200, year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), pre: null, ask: null, msg: '' };
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) S = checkState(JSON.parse(raw)); }
+  catch { broken = true; error = 'Die gespeicherten Daten konnten nicht gelesen werden. Es wird nichts überschrieben. Lade unter «Einstellungen» eine Sicherung.'; }
+  jump();
+}
+function jump() {
+  const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');
+  ui.month = last ? last.slice(0, 7) : thisMonth();
+}
+function save() {
+  if (demo || broken) return;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); error = ''; }
+  catch { error = 'Achtung: Der Browser konnte die letzte Änderung nicht speichern. Bitte jetzt unter «Einstellungen» eine Sicherung speichern.'; }
+}
+window.addEventListener('storage', e => { if (e.key === KEY && !demo) { S = e.newValue ? checkState(JSON.parse(e.newValue)) : emptyState(); render(); } });
+
+/* ---------- Oberfläche ---------- */
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') continue;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(9).filter(x => x !== null && x !== undefined && x !== false).map(x => x instanceof Node ? x : String(x)));
+  if (props && 'value' in props) el.value = props.value;
+  return el;
+}
+const btn = (label, onclick, cls, more) => h('button', { type: 'button', class: cls, onclick, ...more }, label);
+const change = fn => e => { const v = e.target.value; setTimeout(() => { fn(v); render(); }); };   // erst Fokus wandern lassen, dann neu zeichnen
+const set = o => { Object.assign(ui, o); render(); };
+const catOptions = () => S.cats.map(c => h('option', { value: c.id }, c.n)).map((o, i) => { o.value = S.cats[i].id; return o; });
+
+function render() {
+  const app = document.getElementById('app'), act = document.activeElement, k = act?.dataset?.k;
+  let pos = null; try { pos = act.selectionStart; } catch { /* Auswahlfelder haben keine Textposition */ }
+  const tabs = [['monat', 'Monat'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['verlauf', 'Verlauf'], ['einstellungen', 'Einstellungen']];
+  const view = ui.pre ? viewPreview() : !S.tx.length && !['einstellungen', 'planung'].includes(ui.tab) ? viewStart() :
+    { monat: viewMonth, planung: viewPlan, buchungen: viewTx, verlauf: viewHistory, einstellungen: viewSettings }[ui.tab]();
+  app.replaceChildren(...[
+    h('h1', {}, 'Finanzplaner'),
+    h('nav', { 'aria-label': 'Bereiche' }, tabs.map(([id, n]) => btn(n, () => set({ tab: id, pre: null, msg: '', limit: 200 }), '', { 'data-k': 'tab-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined }))),
+    demo && h('div', { class: 'note' }, h('div', { class: 'row' }, 'Du siehst erfundene Beispieldaten. Hier wird nichts gespeichert.', btn('Beispiel beenden', () => { demo = false; S = emptyState(); load(); set({ tab: 'monat', ask: null, msg: '' }); }))),
+    error && h('div', { class: 'note', role: 'alert' }, h('p', {}, h('b', {}, error))),
+    ui.msg && h('div', { class: 'note', role: 'status' }, h('p', {}, ui.msg)),
+    view,
+  ].flat().filter(Boolean));
+  if (k) {
+    const el = [...app.querySelectorAll('[data-k]')].find(e => e.dataset.k === k);
+    if (el) { el.focus({ preventScroll: true }); try { if (pos !== null) el.setSelectionRange(pos, pos); } catch { /* wie oben */ } }
+  }
+}
+function picker(label, accept, fn, cls) {
+  const inp = h('input', { type: 'file', accept, hidden: true, onchange: e => { const f = e.target.files[0]; if (f) fn(f); } });
+  return [btn(label, () => inp.click(), cls), inp];
+}
+const importButton = cls => picker('Kontoauszug importieren', '.csv,.txt,.xml', startImport, cls);
+
+function viewStart() {
+  return h('div', {},
+    h('p', {}, 'Importiere deinen Kontoauszug als XML (ISO) oder Excel CSV. Die Datei wird nur in diesem Browser auf deinem Computer gelesen und nirgends hingeschickt.'),
+    h('div', { class: 'row' }, importButton('main'), !demo && !broken && btn('Beispiel ansehen', startDemo)),
+    h('h2', {}, 'So kommst du bei Raiffeisen zur Datei'),
+    h('p', {}, 'Im E-Banking am Computer: Zahlungen, dann Datentransfer, dann «Download Kontodaten». Konto und Zeitraum wählen, als Format «XML (ISO)» in der Version 2019 nehmen und herunterladen. «Excel CSV» geht auch.'),
+    h('p', {}, 'Hast du schon eine Sicherung? Du kannst sie unter «Einstellungen» laden.'));
+}
+
+async function startImport(file) {
+  ui.msg = '';
+  try {
+    if (/\.(pdf|zip|xlsx?)$/i.test(file.name)) throw new Error(/zip$/i.test(file.name) ? 'Bitte die ZIP-Datei zuerst per Doppelklick entpacken und die XML-Datei daraus wählen.' : 'Dieses Format kann der Finanzplaner nicht lesen. Bitte im E-Banking «Excel CSV» oder «XML (ISO)» herunterladen.');
+    const text = decode(await file.arrayBuffer());
+    ui.pre = /^\ufeff?\s*</.test(text) ? { name: file.name, camt: readCamt(text) } : { name: file.name, csv: openCsv(text) };
+  } catch (e) { ui.pre = null; ui.msg = 'Import nicht möglich. ' + e.message; }
+  render();
+}
+function viewPreview() {
+  const p = ui.pre, c = p.csv, ready = !c || (c.map.date >= 0 && c.map.text >= 0 && (c.map.amount >= 0 || (c.map.debit >= 0 && c.map.credit >= 0)));
+  const res = p.camt || (ready ? readCsv(c) : { tx: [], bad: [], zero: 0 });
+  const { fresh, known, similar } = onlyNew(S.tx, res.tx);
+  const dates = res.tx.map(t => t.d).sort();
+  const col = (k, label) => h('label', {}, label + ' ', h('select', { 'data-k': 'col-' + k, value: String(c.map[k]), onchange: change(v => { c.map[k] = +v; }) },
+    [h('option', { value: '' }, 'keine')].map(o => { o.value = '-1'; return o; }),
+    c.rows[c.head].map((n, i) => { const o = h('option', {}, tidy(n) || 'Spalte ' + (i + 1)); o.value = String(i); return o; })));
+  return h('div', {},
+    h('h2', {}, 'Import prüfen'),
+    h('p', {}, p.name),
+    c && h('div', {}, h('p', { class: 'muted' }, ready ? 'Erkannte Spalten. Falls etwas nicht stimmt, hier ändern:' : 'Die Spalten wurden nicht automatisch erkannt. Bitte hier zuordnen:'),
+      h('div', { class: 'row' }, col('date', 'Datum'), col('text', 'Text'), col('amount', 'Betrag'), c.map.amount < 0 && [col('debit', 'Belastung'), col('credit', 'Gutschrift')])),
+    dates.length > 0 && h('p', {}, `${many(res.tx.length, 'Buchung', 'Buchungen')} vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}. Eingänge ${money(res.tx.reduce((s, t) => s + Math.max(t.a, 0), 0))}, Ausgänge ${money(res.tx.reduce((s, t) => s - Math.min(t.a, 0), 0))}. Vergleiche das kurz mit deinem Auszug.`),
+    res.balance === true && h('p', {}, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben genau den Schlusssaldo.'),
+    res.balance === false && h('div', { class: 'note' }, h('p', {}, h('b', {}, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben nicht den Schlusssaldo. Es könnten Buchungen fehlen.'))),
+    known > 0 && h('p', {}, `Schon vorhanden und übersprungen: ${known}`),
+    similar > 0 && h('div', { class: 'note' }, h('p', {}, h('b', {}, `Gleiches Datum und gleicher Betrag wie eine vorhandene Buchung, aber anderer Text: ${similar}`), ' Das passiert, wenn derselbe Zeitraum einmal als CSV und einmal als XML importiert wird. Brich in dem Fall ab, sonst zählen sie doppelt.')),
+    res.zero > 0 && h('p', { class: 'muted' }, `Zeilen ohne Betrag (0.00), die ausgelassen werden: ${res.zero}`),
+    res.pending > 0 && h('p', { class: 'muted' }, `Noch nicht verbuchte Zeilen, die ausgelassen werden: ${res.pending}`),
+    res.bad.length > 0 && h('div', { class: 'note' }, h('p', {}, h('b', {}, `Nicht lesbare Zeilen, die im Import fehlen: ${res.bad.length}`)), res.bad.slice(0, 10).map(b => h('p', { class: 'text' }, `Zeile ${b.line}: ${b.cells}`))),
+    fresh.length > 0 && h('div', { class: 'scroll' }, txTable(fresh.slice(0, 8), false), fresh.length > 8 && h('p', { class: 'muted' }, `und ${fresh.length - 8} weitere`)),
+    h('div', { class: 'row' }, btn(fresh.length ? `${many(fresh.length, 'Buchung', 'Buchungen')} übernehmen` : 'Nichts Neues zu übernehmen', () => {
+      const id = S.next++;
+      for (const t of fresh) S.tx.push({ id: S.next++, d: t.d, t: t.t, a: t.a, i: id });
+      S.imports.push({ id, n: p.name, at: new Date().toISOString().slice(0, 10) });
+      save(); jump(); set({ pre: null, tab: 'monat', msg: `${many(fresh.length, 'Buchung', 'Buchungen')} übernommen.` });
+    }, 'main', { disabled: !fresh.length || broken }), btn('Abbrechen', () => set({ pre: null }))));
+}
+
+function monthNav() {
+  return h('div', { class: 'row' }, btn('‹', () => set({ month: shiftMonth(ui.month, -1), ask: null }), '', { 'aria-label': 'Vorheriger Monat', 'data-k': 'prev' }),
+    h('b', { style: 'min-width:9em;text-align:center;font-size:22px' }, showMonth(ui.month)),
+    btn('›', () => set({ month: shiftMonth(ui.month, 1), ask: null }), '', { 'aria-label': 'Nächster Monat', 'data-k': 'next' }));
+}
+function viewMonth() {
+  const x = sums(S, ui.month), rows = S.cats.filter(c => c.k === 'aus' && (c.id !== OPEN || x.by.get(OPEN) || planBudget(S, ui.month)?.get(OPEN)));
+  const pb = planBudget(S, ui.month), budget = c => pb ? pb.get(c.id) || 0 : c.b, year = ui.month.slice(0, 4);
+  const plan = S.cats.reduce((n, c) => n + (c.k === 'aus' ? budget(c) : 0), 0);
+  const tile = (n, v) => h('div', {}, h('span', { class: 'muted' }, n), h('b', {}, money(v)));
+  const go = c => btn(c.n, () => set({ tab: 'buchungen', cat: c.id, q: '', all: false, limit: 200, msg: '' }), 'link', { 'data-k': 'go-' + c.id });
+  const left = (b, s) => !b ? '' : s > b ? h('b', {}, 'überzogen ' + money(s - b)) : money(b - s);
+  const bar = (b, s, n) => b > 0 && h('div', { class: 'bar', role: 'img', 'aria-label': `${n}: ${Math.round(s / b * 100)} Prozent des Budgets` }, h('i', { style: `width:${Math.max(0, Math.min(100, s / b * 100))}%` }));
+  return h('div', {}, monthNav(),
+    h('div', { class: 'tiles' }, tile('Einnahmen', x.inn), tile('Ausgaben', x.out), tile('Übrig', x.inn - x.out)),
+    h('p', { class: 'muted' }, 'Beträge in CHF'),
+    x.open > 0 && h('div', { class: 'note' }, h('div', { class: 'row' }, x.open === 1 ? '1 Buchung ist noch nicht zugeordnet.' : `${x.open} Buchungen sind noch nicht zugeordnet.`, btn('Jetzt zuordnen', () => set({ tab: 'buchungen', cat: OPEN, q: '', all: false, msg: '' })))),
+    h('h2', {}, 'Budget'),
+    pb && S.plans[year].tax.a > 0 && +ui.month.slice(5) >= S.plans[year].tax.m && h('p', {}, `Diesen Monat für Steuern zurücklegen: ${money(S.plans[year].tax.a)}`),
+    pb ? h('p', { class: 'muted' }, `Die Budgets kommen aus deiner Jahresplanung ${year}. `, btn('Planung öffnen', () => set({ tab: 'planung', year, msg: '' }), 'link'))
+      : h('p', { class: 'muted' }, 'Trag pro Kategorie ein, was du im Monat ausgeben willst. Das Budget gilt für alle Monate, ausser in Jahren mit einer Jahresplanung.'),
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Kategorie'), h('th', {}, 'Verbraucht'), h('th', { class: 'num' }, 'Ausgegeben'), h('th', { class: 'num' }, 'Budget'), h('th', { class: 'num' }, 'Noch frei'))),
+      h('tbody', {}, rows.map(c => {
+        const s = -x.by.get(c.id) || 0;
+        return h('tr', {}, h('td', {}, go(c)), h('td', { class: 'barcell' }, bar(budget(c), s, c.n)), h('td', { class: 'num' }, money(s)),
+          h('td', { class: 'num' }, pb ? (budget(c) ? money(budget(c)) : '') : c.id !== OPEN && h('input', { class: 'num', inputmode: 'decimal', 'aria-label': 'Budget ' + c.n, 'data-k': 'b-' + c.id, placeholder: '–', value: c.b ? money(c.b) : '',
+            onchange: change(v => { const n = v.trim() ? parseAmount(v) : 0; if (n === null || n < 0) ui.msg = `«${v}» ist kein gültiges Budget.`; else { c.b = n; ui.msg = ''; save(); } }) })),
+          h('td', { class: 'num' }, left(budget(c), s)));
+      }), h('tr', { class: 'total' }, h('td', {}, 'Total'), h('td', { class: 'barcell' }, bar(plan, x.out, 'Total')), h('td', { class: 'num' }, money(x.out)), h('td', { class: 'num' }, plan ? money(plan) : ''), h('td', { class: 'num' }, left(plan, x.out)))))),
+    h('div', { class: 'row', style: 'margin-top:28px' }, importButton()));
+}
+
+function txTable(list, edit) {
+  return h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Datum'), h('th', {}, 'Text'), h('th', {}, 'Kategorie'), h('th', { class: 'num' }, 'Betrag'))),
+    h('tbody', {}, list.map(t => {
+      const c = catOf(S, t);
+      return h('tr', {}, h('td', { class: 'nowrap' }, showDate(t.d)), h('td', { class: 'text' }, t.t),
+        h('td', {}, edit ? h('select', { 'aria-label': 'Kategorie für ' + t.t, 'data-k': 't-' + t.id, value: c.id, onchange: change(v => { t.c = v; ui.ask = { id: t.id, w: guessWord(t.t) }; save(); }) }, catOptions()) : c.n),
+        h('td', { class: 'num' }, money(t.a, true)));
+    })));
+}
+function viewTx() {
+  const q = ui.q.trim().toLowerCase();
+  const list = S.tx.filter(t => (ui.all || t.d.startsWith(ui.month)) && (!q || t.t.toLowerCase().includes(q) || money(t.a).includes(q)) && (!ui.cat || catOf(S, t).id === ui.cat))
+    .sort((a, b) => b.d.localeCompare(a.d) || a.id - b.id);
+  const askTx = ui.ask && S.tx.find(t => t.id === ui.ask.id);
+  const hits = askTx && ui.ask.w.trim() ? S.tx.filter(t => t !== askTx && hasWord(t.t.toLowerCase(), ui.ask.w.trim())).length : 0;
+  return h('div', {}, !ui.all && monthNav(),
+    h('div', { class: 'row' },
+      h('input', { type: 'search', placeholder: 'Suchen', 'aria-label': 'Buchungen durchsuchen', 'data-k': 'q', value: ui.q, oninput: e => set({ q: e.target.value }) }),
+      h('select', { 'aria-label': 'Nach Kategorie filtern', 'data-k': 'cat', value: ui.cat, onchange: change(v => { ui.cat = v; }) }, (() => { const o = h('option', {}, 'Alle Kategorien'); o.value = ''; return o; })(), catOptions()),
+      h('label', {}, h('input', { type: 'checkbox', 'data-k': 'all', checked: ui.all, onchange: e => set({ all: e.target.checked }) }), ' alle Monate')),
+    askTx && h('div', { class: 'note', role: 'status' },
+      h('p', {}, `«${askTx.t.slice(0, 80)}» gehört jetzt zu «${catOf(S, askTx).n}». Soll das künftig für alle Buchungen gelten, in denen dieser Text vorkommt?`),
+      h('div', { class: 'row' }, h('input', { 'aria-label': 'Text für die Regel', 'data-k': 'askw', value: ui.ask.w, oninput: e => { ui.ask.w = e.target.value; render(); } }),
+        btn('Regel merken', () => {
+          const w = tidy(ui.ask.w).toLowerCase(); if (w.length < 2) return set({ msg: 'Der Text für die Regel braucht mindestens zwei Zeichen.' });
+          S.rules = S.rules.filter(r => r.w !== w); S.rules.push({ w, c: askTx.c }); save(); set({ ask: null, msg: `Regel gemerkt: «${w}» gehört zu «${catOf(S, askTx).n}».` });
+        }, 'main'), btn('Nur diese Buchung', () => set({ ask: null })), h('span', { class: 'muted' }, hits === 1 ? '1 weitere Buchung passt' : `${hits} weitere Buchungen passen`))),
+    h('p', { class: 'muted' }, `${many(list.length, 'Buchung', 'Buchungen')}, Summe ${money(list.reduce((n, t) => n + t.a, 0))}`),
+    h('div', { class: 'scroll' }, txTable(list.slice(0, ui.limit), true)),
+    list.length > ui.limit && btn('Mehr anzeigen', () => set({ limit: ui.limit + 200 })));
+}
+
+function viewHistory() {
+  const ms = [...new Set(S.tx.map(t => t.d.slice(0, 7)))].sort(), last = ms.at(-1), rows = [];
+  for (let m = ms[0]; m <= last; m = shiftMonth(m, 1)) rows.push({ m, ...sums(S, m) });
+  const show = rows.slice(-24).reverse(), max = Math.max(1, ...show.flatMap(r => [r.inn, r.out]));
+  const one = (v, cls) => h('div', { class: 'bar plain' }, h('i', { class: cls, style: `width:${Math.max(0, v / max * 100)}%` }));
+  const avg = f => Math.round(show.reduce((n, r) => n + f(r), 0) / show.length);
+  return h('div', {}, h('h2', {}, 'Einnahmen und Ausgaben pro Monat'),
+    h('div', { class: 'row' }, h('span', {}, h('i', { class: 'key', style: 'background:#8c8c8c' }), 'Einnahmen'), h('span', {}, h('i', { class: 'key', style: 'background:#000' }), 'Ausgaben')),
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Monat'), h('th', {}, h('span', { class: 'muted' }, 'in CHF')), h('th', { class: 'num' }, 'Einnahmen'), h('th', { class: 'num' }, 'Ausgaben'), h('th', { class: 'num' }, 'Übrig'))),
+      h('tbody', {}, show.map(r => h('tr', {}, h('td', { class: 'nowrap' }, btn(showMonth(r.m), () => set({ tab: 'monat', month: r.m }), 'link')), h('td', { class: 'barcell', 'aria-hidden': 'true' }, one(r.inn, 'grey'), one(r.out)), h('td', { class: 'num' }, money(r.inn)), h('td', { class: 'num' }, money(r.out)), h('td', { class: 'num' }, money(r.inn - r.out)))),
+        h('tr', { class: 'total' }, h('td', {}, 'Durchschnitt'), h('td', {}), h('td', { class: 'num' }, money(avg(r => r.inn))), h('td', { class: 'num' }, money(avg(r => r.out))), h('td', { class: 'num' }, money(avg(r => r.inn - r.out))))))),
+    rows.length > 24 && h('p', { class: 'muted' }, 'Angezeigt werden die letzten 24 Monate.'));
+}
+
+function viewSettings() {
+  const kinds = { ein: 'Einnahme', aus: 'Ausgabe', neutral: 'Zählt nicht mit' }, fixed = [OPEN, 'ein'];
+  let nn, nk;
+  return h('div', {},
+    h('h2', {}, 'Sicherung'),
+    h('p', {}, 'Deine Daten liegen im Speicher dieses Browsers. Löschst du dort die Websitedaten, sind sie weg. Speichere deshalb nach jedem Import eine Sicherung. Sie ist nicht verschlüsselt, also behandle sie wie deinen Kontoauszug.'),
+    h('div', { class: 'row' }, btn('Sicherung speichern', () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' }));
+      const n = new Date(), a = h('a', { href: url, download: `Finanzplaner-Sicherung-${thisMonth()}-${String(n.getDate()).padStart(2, '0')}.json` });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }, 'main', { disabled: demo || broken }), !demo && picker('Sicherung laden', '.json', async f => {
+      try {
+        const n = checkState(JSON.parse(await f.text()));
+        if ((S.tx.length || Object.keys(S.plans).length || broken) && !confirm(`Die Sicherung enthält ${n.tx.length} Buchungen und ${Object.keys(n.plans).length} Jahresplanungen. Sie ersetzt alles, was jetzt im Finanzplaner ist. Fortfahren?`)) return;
+        S = n; broken = false; error = ''; save(); jump(); set({ msg: `Sicherung geladen: ${n.tx.length} Buchungen.` });
+      } catch (e) { set({ msg: e instanceof SyntaxError ? 'Die Datei ist keine gültige Sicherung des Finanzplaners.' : e.message }); }
+    })),
+    h('h2', {}, 'Importe'),
+    S.imports.length ? h('table', {}, h('tbody', {}, S.imports.map(x => {
+      const n = S.tx.filter(t => t.i === x.id).length;
+      return h('tr', {}, h('td', {}, showDate(x.at)), h('td', { class: 'text' }, x.n), h('td', { class: 'num' }, n + ' Buchungen'), h('td', { class: 'num' }, btn('Rückgängig machen', () => {
+        if (!confirm(`${n} Buchungen aus diesem Import entfernen?`)) return;
+        S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(y => y !== x); save(); set({ msg: `${n} Buchungen entfernt.` });
+      }, 'link')));
+    }))) : h('p', { class: 'muted' }, 'Noch keine.'),
+    h('h2', {}, 'Kategorien'),
+    h('table', {}, h('tbody', {}, S.cats.map(c => h('tr', {},
+      h('td', {}, h('input', { 'aria-label': 'Name der Kategorie', 'data-k': 'cn-' + c.id, value: c.n, onchange: change(v => { if (tidy(v)) { c.n = tidy(v); save(); } }) })),
+      h('td', {}, kinds[c.k]),
+      h('td', { class: 'num' }, !fixed.includes(c.id) && btn('Entfernen', () => {
+        const y = Object.keys(S.plans).find(k => S.plans[k].items.some(i => i.c === c.id));
+        if (y) return set({ msg: `«${c.n}» wird in der Planung ${y} verwendet. Entferne dort zuerst die Posten oder gib ihnen eine andere Kategorie.` });
+        if (!confirm(`Kategorie «${c.n}» entfernen? Ihre Buchungen bleiben erhalten und werden neu zugeordnet.`)) return;
+        S.cats = S.cats.filter(y => y !== c); S.rules = S.rules.filter(r => r.c !== c.id); for (const t of S.tx) if (t.c === c.id) delete t.c; save(); set({ msg: '' });
+      }, 'link')))))),
+    h('div', { class: 'row' }, nn = h('input', { placeholder: 'Neue Kategorie', 'aria-label': 'Neue Kategorie' }),
+      nk = h('select', { 'aria-label': 'Art der Kategorie' }, ['aus', 'ein', 'neutral'].map(k => { const o = h('option', {}, kinds[k]); o.value = k; return o; })),
+      btn('Hinzufügen', () => { const n = tidy(nn.value); if (!n) return; S.cats.push({ id: 'k' + Date.now().toString(36), n, k: nk.value, b: 0 }); save(); set({ msg: '' }); })),
+    h('h2', {}, 'Eigene Regeln'),
+    S.rules.length ? h('table', {}, h('tbody', {}, S.rules.map(r => h('tr', {}, h('td', { class: 'text' }, `«${r.w}»`), h('td', {}, S.cats.find(c => c.id === r.c)?.n), h('td', { class: 'num' }, btn('Entfernen', () => { S.rules = S.rules.filter(y => y !== r); save(); render(); }, 'link'))))))
+      : h('p', { class: 'muted' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet der Finanzplaner von selbst zu.'),
+    !demo && h('div', {}, h('h2', {}, 'Alles löschen'),
+      h('div', { class: 'row' }, btn('Alle Daten aus dem Finanzplaner löschen', () => {
+        if (!confirm('Alle Buchungen, Budgets, Planungen und Regeln endgültig löschen? Das geht nur mit einer Sicherung wieder zurück.')) return;
+        try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
+        S = emptyState(); broken = false; error = ''; set({ tab: 'monat', msg: 'Alle Daten wurden gelöscht.', month: thisMonth(), ask: null });
+      }))));
+}
+
+function viewPlan() {
+  const y = ui.year, p = S.plans[y], cat = id => S.cats.find(c => c.id === id);
+  const nav = h('div', { class: 'row' }, btn('‹', () => set({ year: String(+y - 1) }), '', { 'aria-label': 'Vorheriges Jahr', 'data-k': 'yprev' }), h('b', { style: 'min-width:4em;text-align:center;font-size:22px' }, y),
+    btn('›', () => set({ year: String(+y + 1) }), '', { 'aria-label': 'Nächstes Jahr', 'data-k': 'ynext' }));
+  const create = (items, msg, more) => { S.plans[y] = { start: 0, goal: 0, tax: noTax(), ...more, items: items.map(i => ({ id: S.next++, ...i })) }; save(); set({ msg }); };
+  if (!p) {
+    const base = basisMonths(S), prev = Object.keys(S.plans).filter(k => k < y).sort().at(-1), budgets = S.cats.filter(c => c.k === 'aus' && c.b > 0);
+    return h('div', {}, nav, h('h2', {}, `Finanzplanung ${y} beginnen`),
+      h('p', {}, 'Plane Einnahmen, laufende Ausgaben und Jahresrechnungen in dem Monat, in dem sie fällig sind. Die App rechnet daraus deinen Kontostand für jeden Monat voraus. Wähle einen Ausgangspunkt, alles lässt sich danach ändern.'),
+      base.length > 0 && [h('div', { class: 'row' }, btn('Nur Alltagsausgaben aus meinen Buchungen', () => create(suggestDaily(S), 'Die Alltagsausgaben sind Durchschnitte aus deinen Buchungen, gerundet auf 5 Franken. Trag jetzt Lohn und Fixkosten neu ein und entferne, was du nicht brauchst.'), 'main'),
+          btn('Alles aus meinen Buchungen', () => create(suggest(S), 'Der Vorschlag beruht auf Durchschnitten aus deinen Buchungen, gerundet auf 5 Franken. Prüfe jeden Posten und ergänze, was noch fehlt.'))),
+        h('p', {}, 'Der erste Weg passt, wenn sich dein Einkommen oder deine Wohnsituation ändert: Lebensmittel, Freizeit und Ähnliches werden übernommen, Einnahmen und Fixkosten planst du neu.'),
+        h('p', { class: 'muted' }, `Grundlage: ${base.length === 1 ? showMonth(base[0]) : showMonth(base[0]) + ' bis ' + showMonth(base.at(-1))}.${base.length < 12 ? ' Das ist weniger als ein Jahr, Jahresrechnungen können also fehlen.' : ''}`)],
+      h('div', { class: 'row' }, btn('Vorlage mit üblichen Posten', () => create(TEMPLATE.filter(([, c]) => cat(c)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 })), 'Trag jetzt die Beträge ein und entferne, was du nicht brauchst.'), base.length ? '' : 'main'),
+        budgets.length > 0 && btn('Meine Monatsbudgets übernehmen', () => create(budgets.map(c => ({ n: c.n, c: c.id, a: c.b, r: 1, m: 1, e: 12 })), 'Budgets übernommen. Ergänze noch Einnahmen und Jahresrechnungen.')),
+        prev && btn(`Planung ${prev} übernehmen`, () => {
+          const q = S.plans[prev], end = planMonths(S, prev)[11];
+          create(nextItems(q.items), 'Planung übernommen. Kontostand und Steuerrückstellung stammen aus der Vorschau des alten Plans, bitte anpassen.', { start: end.bal, tax: { a: q.tax.a, m: 1, s: end.tax } });
+        }),
+        btn('Leer beginnen', () => create([], ''))));
+  }
+  const rows = planMonths(S, y), tot = k => rows.reduce((n, r) => n + r[k], 0), inn = tot('ein'), out = tot('aus'), moved = tot('neutral'), T = p.tax, taxes = T.a > 0 || T.s > 0, rest = inn - out - (rows[11].tax - T.s);
+  const low = rows.reduce((a, b) => b.free < a.free ? b : a), max = Math.max(1, ...rows.map(r => r.free));
+  const irregular = p.items.filter(i => cat(i.c).k === 'aus' && i.r !== 1 && !(taxes && i.c === 'steuern')).reduce((n, i) => n + yearSum(i), 0);
+  const tile = (n, v) => h('div', {}, h('span', { class: 'muted' }, n), h('b', {}, money(v)));
+  const amount = (label, k, v, neg, fn) => h('input', { class: 'num', inputmode: 'decimal', 'aria-label': label, 'data-k': k, placeholder: '0.00', style: 'width:120px', value: v ? money(v) : '',
+    onchange: change(t => { const n = t.trim() ? parseAmount(t) : 0; if (n === null || (n < 0 && !neg)) ui.msg = `«${t}» ist kein gültiger Betrag.`; else { fn(n); ui.msg = ''; save(); } }) });
+  const pick = (label, k, v, opts, fn) => h('select', { 'aria-label': label, 'data-k': k, value: String(v), onchange: change(x => { fn(x); save(); }) }, opts.map(([id, n]) => { const o = h('option', {}, n); o.value = String(id); return o; }));
+  const mon = MONTHS.map((n, i) => [i + 1, n]);
+  const group = (k, title, first) => {
+    const list = p.items.filter(i => cat(i.c).k === k), cats = S.cats.filter(c => c.k === k);
+    if (!cats.length) return null;
+    return [h('h3', {}, title), list.length > 0 && h('div', { class: 'scroll' }, h('table', { class: 'plan' },
+      h('thead', {}, h('tr', {}, ['Posten', 'Kategorie', 'Betrag', 'Wie oft', 'Ab / im', 'Bis'].map(t => h('th', { class: t === 'Betrag' ? 'num' : '' }, t)), h('th', { class: 'num' }, 'Im Jahr'), h('th', {}, ''))),
+      h('tbody', {}, list.map(i => h('tr', {},
+        h('td', {}, h('input', { 'aria-label': 'Bezeichnung', 'data-k': 'pn-' + i.id, value: i.n, style: 'width:225px', onchange: change(v => { i.n = tidy(v); save(); }) })),
+        h('td', {}, pick('Kategorie für ' + i.n, 'pc-' + i.id, i.c, cats.map(c => [c.id, c.n]), v => { i.c = v; })),
+        h('td', { class: 'num' }, amount('Betrag für ' + i.n, 'pa-' + i.id, i.a, false, n => { i.a = n; })),
+        h('td', {}, pick('Wie oft: ' + i.n, 'pr-' + i.id, i.r, RHYTHM, v => { i.r = +v; if (i.e < i.m) i.e = 12; })),
+        h('td', {}, pick((i.r === 12 ? 'Fällig im Monat: ' : 'Ab Monat: ') + i.n, 'pm-' + i.id, i.m, mon, v => { i.m = +v; if (i.e < i.m) i.e = 12; })),
+        h('td', {}, i.r !== 12 && pick('Bis Monat: ' + i.n, 'pe-' + i.id, i.e, mon.slice(i.m - 1), v => { i.e = +v; })),
+        h('td', { class: 'num' }, money(yearSum(i))),
+        h('td', { class: 'num' }, btn('Entfernen', () => { p.items = p.items.filter(z => z !== i); save(); set({ msg: '' }); }, 'link', { 'aria-label': i.n + ' entfernen' }))))))),
+      h('div', { class: 'row' }, btn('Posten hinzufügen', () => { const id = S.next++; p.items.push({ id, n: '', c: (cats.find(c => c.id === first) || cats[0]).id, a: 0, r: k === 'aus' ? 12 : 1, m: 1, e: 12 }); save(); set({ msg: '' }); document.querySelector(`[data-k="pn-${id}"]`)?.focus(); }, '', { 'data-k': 'add-' + k }))];
+  };
+  let jn, jm, jx;
+  const job = cat('lohn') && !p.items.some(i => i.c === 'lohn' && i.a > 0) && h('div', { class: 'note' },
+    h('p', {}, 'Neue Stelle? Trag den Nettolohn und den ersten Arbeitsmonat ein. Arbeitsweg, Mittagessen und Steuerrückstellung beginnen dann im selben Monat. Einen 13. Monatslohn rechnet die App anteilig.'),
+    h('div', { class: 'row' }, h('label', {}, 'Nettolohn pro Monat ', jn = h('input', { class: 'num', inputmode: 'decimal', style: 'width:120px', 'data-k': 'job-net' })),
+      h('label', {}, 'ab ', jm = h('select', { 'data-k': 'job-from' }, mon.map(([v, n]) => { const o = h('option', {}, n); o.value = String(v); return o; }))),
+      h('label', {}, jx = h('input', { type: 'checkbox', 'data-k': 'job-13' }), ' mit 13. Monatslohn im Dezember'),
+      btn('Lohn eintragen', () => {
+        const a = parseAmount(jn.value); if (!a || a < 0) return set({ msg: 'Bitte einen gültigen Nettolohn eintragen.' });
+        for (const i of p.items) if (JOB_ITEMS.includes(i.n) && i.r === 1) i.m = +jm.value;
+        T.m = +jm.value;
+        p.items = [...newJob(a, +jm.value, jx.checked).map(i => ({ id: S.next++, ...i })), ...p.items.filter(i => i.c !== 'lohn')]; save(); set({ msg: 'Lohn eingetragen. Du kannst Betrag und Monate unten jederzeit ändern.' });
+      }, 'main')));
+  const real = S.tx.filter(t => t.d.startsWith(y)).reduce((m, t) => t.d > m ? t.d : m, '');
+  return h('div', {}, nav,
+    h('div', { class: 'tiles' }, tile('Einnahmen', inn), tile('Ausgaben', out), taxes && tile('Für Steuern reserviert', rows[11].tax), tile('Übrig im Jahr', rest)),
+    h('p', { class: 'muted' }, taxes ? 'Geplante Beträge in CHF. Die Steuerrückstellung ist bei «Übrig» schon abgezogen.' : 'Geplante Beträge in CHF'),
+    h('div', { class: 'row', style: 'gap:12px 40px' }, h('label', {}, `Kontostand am 1. Januar ${y} `, amount('Kontostand am 1. Januar', 'pstart', p.start, true, n => { p.start = n; })),
+      h('label', {}, `Sparziel für ${y} `, amount('Sparziel', 'pgoal', p.goal, false, n => { p.goal = n; }))),
+    p.goal > 0 && h('p', {}, rest >= p.goal ? `Dein Sparziel geht auf: Es bleiben ${money(rest - p.goal)} mehr übrig als nötig.` : [h('b', {}, `Für dein Sparziel fehlen ${money(p.goal - rest)}.`), ` Das sind ${money(Math.ceil((p.goal - rest) / 12))} pro Monat.`]),
+    irregular > 0 && h('p', {}, `Für Rechnungen, die nicht jeden Monat kommen, brauchst du im Schnitt ${money(Math.ceil(irregular / 12))} pro Monat (${money(irregular)} im Jahr).`),
+    h('h2', {}, 'Rückstellung für Steuern'),
+    h('p', {}, 'Dieses Geld bleibt auf deinem Konto, gilt aber als reserviert. Trägst du unten eine Steuerzahlung ein, wird sie zuerst aus der Rückstellung bezahlt und zählt nicht doppelt.'),
+    h('div', { class: 'row', style: 'gap:12px 40px' }, h('label', {}, 'Pro Monat ', amount('Steuerrückstellung pro Monat', 'ptax', T.a, false, n => { T.a = n; })),
+      h('label', {}, 'ab ', pick('Steuerrückstellung ab Monat', 'ptaxm', T.m, mon, v => { T.m = +v; })),
+      h('label', {}, 'Schon zurückgelegt am 1. Januar ', amount('Schon zurückgelegt', 'ptaxs', T.s, false, n => { T.s = n; }))),
+    low.free < 0 && h('div', { class: 'note' }, h('p', {}, h('b', {}, `Achtung: Ende ${MONTHS[low.m - 1]} ${taxes ? 'fehlen nach Abzug der Steuerrückstellung' : 'fehlen nach diesem Plan'} ${money(-low.free)}.`), ' Das ist der tiefste Stand im Jahr.')),
+    job,
+    h('h2', {}, 'Vorschau pro Monat'),
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Monat'), h('th', { class: 'num' }, 'Einnahmen'), h('th', { class: 'num' }, 'Ausgaben'), !taxes && h('th', { class: 'num' }, 'Übrig'), moved > 0 && h('th', { class: 'num' }, 'Umbuchungen'), h('th', { class: 'num' }, 'Kontostand Ende'), taxes && [h('th', { class: 'num' }, 'Für Steuern reserviert'), h('th', { class: 'num' }, 'Frei verfügbar')], h('th', {}, ''))),
+      h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, MONTHS[r.m - 1]), h('td', { class: 'num' }, money(r.ein)), h('td', { class: 'num' }, money(r.aus)), !taxes && h('td', { class: 'num' }, money(r.ein - r.aus)), moved > 0 && h('td', { class: 'num' }, money(-r.neutral)),
+        h('td', { class: 'num' }, r.bal < 0 ? h('b', {}, money(r.bal)) : money(r.bal)), taxes && [h('td', { class: 'num' }, money(r.tax)), h('td', { class: 'num' }, r.free < 0 ? h('b', {}, money(r.free)) : money(r.free))], h('td', { class: 'barcell', 'aria-hidden': 'true' }, h('div', { class: 'bar plain' }, h('i', { style: `width:${Math.max(0, r.free / max * 100)}%` }))))),
+      h('tr', { class: 'total' }, h('td', {}, 'Jahr'), h('td', { class: 'num' }, money(inn)), h('td', { class: 'num' }, money(out)), !taxes && h('td', { class: 'num' }, money(rest)), moved > 0 && h('td', { class: 'num' }, money(-moved)), h('td', { class: 'num' }, money(rows[11].bal)), taxes && [h('td', { class: 'num' }, money(rows[11].tax)), h('td', { class: 'num' }, money(rows[11].free))], h('td', {}))))),
+    real && viewCompare(p, y, +real.slice(5, 7)),
+    h('h2', {}, 'Posten'),
+    group('ein', 'Einnahmen', 'lohn'), group('aus', 'Ausgaben', OPEN),
+    group('neutral', 'Umbuchungen auf eigene Konten', 'umbuchung'),
+    h('p', { class: 'muted' }, 'Umbuchungen, zum Beispiel in die Säule 3a, senken den Kontostand, zählen aber nicht als Ausgabe.'),
+    h('h2', {}, 'Neu beginnen'),
+    h('div', { class: 'row' }, btn(`Planung ${y} löschen`, () => { if (!confirm(`Planung ${y} mit allen Posten löschen? Deine Buchungen bleiben erhalten.`)) return; delete S.plans[y]; save(); set({ msg: '' }); })));
+}
+function viewCompare(p, y, upto) {
+  const real = new Map(S.cats.map(c => [c.id, 0])), plan = new Map(real);
+  for (let m = 1; m <= upto; m++) {
+    for (const [id, v] of sums(S, y + '-' + String(m).padStart(2, '0')).by) real.set(id, real.get(id) + v);
+    for (const i of p.items) plan.set(i.c, plan.get(i.c) + due(i, m));
+  }
+  const line = c => { const a = plan.get(c.id), b = (c.k === 'ein' ? 1 : -1) * real.get(c.id) || 0; return a || b ? h('tr', {}, h('td', {}, c.n), h('td', { class: 'num' }, money(a)), h('td', { class: 'num' }, money(b)), h('td', { class: 'num' }, money(b - a, true))) : null; };
+  const part = (k, title) => { const l = S.cats.filter(c => c.k === k).map(line).filter(Boolean); return l.length ? [h('tr', { class: 'total' }, h('td', { colspan: 4 }, title)), l] : null; };
+  return [h('h2', {}, 'Plan und Wirklichkeit'), h('p', { class: 'muted' }, `${upto === 1 ? 'Januar' : 'Januar bis ' + MONTHS[upto - 1]}, nach deinen importierten Buchungen. Der letzte Monat ist vielleicht noch nicht vollständig.`),
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Kategorie'), h('th', { class: 'num' }, 'Geplant'), h('th', { class: 'num' }, 'Tatsächlich'), h('th', { class: 'num' }, 'Abweichung'))), h('tbody', {}, part('ein', 'Einnahmen'), part('aus', 'Ausgaben'))))];
+}
+
+/* ---------- Beispiel mit erfundenen Daten ---------- */
+function startDemo() {
+  demo = true; S = emptyState();
+  const plan = { wohnen: 1600, lebensmittel: 550, restaurant: 200, verkehr: 150, gesundheit: 420, telekom: 80, freizeit: 120, einkauf: 200 };
+  for (const c of S.cats) c.b = (plan[c.id] || 0) * 100;
+  const now = thisMonth();
+  for (let i = 5; i >= 0; i--) {
+    const m = shiftMonth(now, -i), v = (n, k) => Math.round(n * 100 * (1 + ((i * 7 + k * 3) % 9 - 4) / 25));
+    [[25, 'Gutschrift Lohn Muster AG', 540000], [1, 'Dauerauftrag Miete Beispiel Immobilien', -155000], [3, 'Krankenkasse Beispiel', -38500], [4, 'Einkauf Migros Musterstadt', -v(86, 1)],
+      [8, 'Einkauf Coop Musterstadt', -v(64, 2)], [11, 'SBB Mobile Ticket', -v(48, 3)], [12, 'Restaurant Sonne', -v(78, 4)], [14, 'Swisscom Rechnung', -6900], [15, 'Einkauf Migros Musterstadt', -v(142, 5)],
+      [17, 'Digitec Galaxus Bestellung', -v(235, 6)], [19, 'Pizzeria Beispiel', -v(145, 7)], [21, 'Zahlung Verein Musterstadt', -4000], [22, 'Einkauf Denner Musterstadt', -v(175, 8)], [24, 'Kino Beispiel', -v(38, 2)]]
+      .forEach(([d, t, a]) => S.tx.push({ id: S.next++, d: m + '-' + String(d).padStart(2, '0'), t, a, i: 0 }));
+  }
+  const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 1500, 200, 200];
+  S.plans[ui.year] = { start: 900000, goal: 800000, tax: { a: 65000, m: 1, s: 0 }, items: TEMPLATE.map(([n, c, r, m], i) => ({ id: S.next++, n, c, a: amounts[i] * 100, r, m, e: 12 })).filter(i => i.a) };
+  jump(); set({ tab: ui.tab === 'planung' ? 'planung' : 'monat', msg: '', ask: null });
+}
+
+load();
+render();
+</script>
+</body>
+</html>

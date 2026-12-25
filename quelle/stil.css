@@ -66,6 +66,16 @@ header .bar + .main-num { margin-top: 14px; }
 @media (any-pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
   .app { --clear: max(112px, calc(52px + env(safe-area-inset-top))); }
 }
+/* Lücke unten: iOS startet Apps vom Home-Bildschirm hochkant oft um die Höhe der Statusleiste zu kurz. Mit 100vh statt 100dvh an der Wurzel wächst die App auf den ganzen Bildschirm.
+   Bleibt doch ein Streifen, malt iOS ihn in der Farbe von html: deshalb dieselbe Farbe wie die Leiste. */
+@media (any-pointer: coarse) {
+  .app, .app body { height: 100vh; }
+  .app .page { background: var(--bg); }
+}
+@media (any-pointer: coarse) and (max-width: 999.98px) {
+  .app, .app body { background: var(--card); }
+  .app .tabs { box-shadow: 0 100px 0 var(--card); }
+}
 .round { background: none; border: 0; color: inherit; width: 44px; height: 44px; padding: 10px; display: grid; place-items: center; }
 
 /* Knöpfe */
@@ -168,7 +178,7 @@ option { background: var(--card); color: var(--text); }
 .item[aria-current=page] { background: var(--main); color: var(--on-main); }
 
 /* Leiste unten auf iPhone und iPad, festes Menü links in breiten Fenstern */
-.tabs { position: fixed; z-index: 8; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 6px max(8px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: var(--card); border-top: 1px solid var(--line); touch-action: none; }
+.tabs { position: fixed; z-index: 8; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 6px max(8px, env(safe-area-inset-right)) calc(4px + var(--under, env(safe-area-inset-bottom))) max(8px, env(safe-area-inset-left)); background: var(--card); border-top: 1px solid var(--line); touch-action: none; }
 .tabs button { display: grid; justify-items: center; gap: 2px; min-height: 50px; padding: 2px 0; border: 0; background: none; color: var(--side); font-size: 12px; font-weight: 500; line-height: 1.3; }
 .tabs i { display: grid; place-items: center; width: 56px; height: 30px; border-radius: 10px; transition: background-color var(--t) ease-out; }
 .tabs [aria-current=page] { color: var(--accent); font-weight: 600; }

@@ -1,0 +1,30 @@
+// Startseite und Rückblick: Vergleich mit Budget und Durchschnitt, unvollständige Zeiträume, Ursachen, Wirkung auf das Sparziel
+require('./lib')({reducedMotion:'reduce',viewport:{width:390,height:844}},async T=>{const {p,A,k,w,body}=T,S=(f,a)=>p.evaluate(f,a);
+await p.clock.setFixedTime(new Date('2026-12-16T12:00:00'));await p.reload();
+const r=await S(()=>{const o={},R=x=>({done:x.done,spent:x.spent,frame:x.frame,refs:x.refs,worse:x.worse.map(z=>[z.c.id,z.diff,z.set]),better:x.better.map(z=>[z.c.id,z.diff])});S=emptyState();
+const add=l=>addTx(S.tx,l.map(([d,t,a])=>({d,t,a:-a*100})));
+o.leer=[lastDone(S,'monat'),lastDone(S,'woche'),dataTill(S)];
+add([['2026-09-01','Miete',1500],['2026-09-05','Restaurant A',50],['2026-09-20','Restaurant A',50],['2026-09-29','Coop',200]]);
+o.erster=R(review(S,'monat','2026-09'));o.v=review(S,'monat','2026-09').comparable;
+add([['2026-10-01','Miete',1500],['2026-10-05','Restaurant A',50],['2026-10-20','Restaurant A',50],['2026-10-28','Coop',200]]);
+add([['2026-11-01','Miete',1900],['2026-11-05','Restaurant A',50],['2026-11-07','Restaurant B',50],['2026-11-12','Restaurant A',50],['2026-11-20','Restaurant A',50],['2026-11-25','Coop',100],['2026-11-29','Zalando',300],['2026-12-13','Coop',10],['2026-12-31','Coop',999]]);
+const n=review(S,'monat','2026-11');o.nov=R(n);o.fix=n.fixed;o.c=n.worse.map(z=>cause(z)?.k||null);o.till=dataTill(S);o.pl=places(n.worse.find(z=>z.c.id==='restaurant').tx).map(z=>[z.n,z.count,z.sum]);
+o.last=[lastDone(S,'monat').key,lastDone(S,'woche').key];o.dez=R(review(S,'monat','2026-12'));
+S.cats.find(c=>c.id==='restaurant').b=9000;const b=review(S,'monat','2026-11');o.bud=R(b);o.streak=b.worse.find(z=>z.c.id==='restaurant').streak;
+S.plans={2026:{start:0,goal:0,tax:noTax(),items:[{id:'a',n:'R',c:'restaurant',a:30000,r:1,m:1,e:12},{id:'f',n:'F',c:'reisen',a:150000,r:12,m:11,e:12}]}};
+o.plan=review(S,'monat','2026-11').worse.map(z=>z.c.id);const wk=review(S,'woche','2026-11-02');o.woche=[wk.rows.find(z=>z.c.id==='restaurant').yard,wk.rows.some(z=>z.c.id==='reisen'),wk.spent];
+o.wo=[weekOf('2026-12-14'),weekOf('2026-12-20'),weekOf('2027-01-01'),addDays('2027-03-28',1),weekName('2026-12-28'),weekName('2026-12-14')];return o});
+A.deepEqual(r.leer,[null,null,'']);A.deepEqual(r.erster,{done:true,spent:30000,frame:0,refs:0,worse:[],better:[]});A.equal(r.v,false);
+A.deepEqual(r.nov,{done:true,spent:60000,frame:30000,refs:2,worse:[['einkauf',30000,false],['restaurant',10000,false]],better:[['lebensmittel',-10000]]});A.equal(r.fix,190000);A.deepEqual(r.c,[null,'oft']);A.equal(r.till,'2026-12-13');A.deepEqual(r.pl,[['Restaurant A',3,15000],['Restaurant B',1,5000]]);
+A.deepEqual(r.last,['2026-11','2026-12-07']);A.equal(r.dez.done,false);A.deepEqual(r.dez.better,[]);A.deepEqual(r.bud.worse[1],['restaurant',11000,true]);A.equal(r.streak,2);
+A.deepEqual(r.plan,['einkauf']);A.deepEqual(r.woche,[7000,false,10000]);A.deepEqual(r.wo,['2026-12-14','2026-12-14','2026-12-28','2027-03-29','28. Dezember bis 3. Januar','14. bis 20. Dezember']);
+// Ansichten
+await S(()=>{S.plans={};S.cats.find(c=>c.id==='restaurant').b=0;save();go({tab:'start'})});await w();let t=await body();A(/Sparplan erstellen/.test(t));A(/Importiert bis 13. Dezember 2026, vor 3 Tagen/.test(t));A(/CHF\s300 mehr als üblich/.test(t),t);A(/4 Buchungen statt üblich 2/.test(t));A(!/Zusammen sind/.test(t));
+await k('h-sp-restaurant').click();await w();t=await body();A.deepEqual(await S(()=>[ui.tab,ui.scope,ui.month,ui.open]),['monat','monat','2026-11','r-restaurant']);A(/Restaurant A, 3 Mal/.test(t));A(/Das lief gut/.test(t));
+await k('scope-woche').click();await w();await S(()=>settle({week:'2026-12-07'}));A(/7\. bis 13\. Dez\./.test(await body()));await k('next').click();await w();A(/noch nichts importiert/.test(await body()));
+await S(()=>go({tab:'monat',scope:'monat',month:'2026-12'}));A(/Bisher CHF\s10 von/.test(await body()));A(/Noch nicht vollständig, importiert bis 13. Dezember/.test(await body()));
+// Sparziel
+await S(()=>{S.exam={...newExam(emptyState(),'2026-12'),rate:50000,items:[{id:'a',n:'a',a:1200000,r:0}]};go({tab:'start'})});t=await body();A(/Noch nicht auf Kurs/.test(t));A(/CHF\s1'000 pro Monat statt CHF\s500/.test(t),t);A(/Zusammen sind das CHF\s400\. Für die Anwaltsprüfung fehlen dir pro Monat CHF\s500/.test(t));
+await S(()=>{S.exam.rate=70000;render()});A(/Damit könntest du die CHF\s300 decken/.test(await body()));await S(()=>{S.exam.rate=100000;render()});A(/Auf Kurs/.test(await body()));A(/bis zum Lernbeginn CHF\s4'400 mehr/.test(await body()),await body());
+await S(()=>{S.tx=[];go({tab:'start'})});A(/Dein Ziel/.test(await body()));A(/Importiere deinen Kontoauszug/.test(await body()));await S(()=>{delete S.exam;go({tab:'start'})});A(/Willkommen/.test(await body()));
+}).then(()=>console.log('n14 OK'),e=>{console.error(e);process.exit(1)});

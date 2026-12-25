@@ -503,6 +503,58 @@ function readExam(x) {
   return { from: x.from, learn: x.learn, exam: x.exam, back: x.back, have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
 }
 
+/* ---------- Rückblick: ein Monat oder eine Woche, verglichen mit dem Rahmen ----------
+   Rahmen einer Kategorie = Budget. Wo keines steht, der eigene Durchschnitt der Monate oder Wochen davor.
+   Verglichen wird nur der Alltag. Fixkosten lassen sich von Monat zu Monat kaum beeinflussen. */
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const weekOf = d => addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));      // Montag dieser Woche
+const isDaily = c => c.k === 'aus' && c.id !== OPEN && !FIXED.includes(c.id);
+const dataTill = s => { const now = today(); return s.tx.reduce((m, t) => t.d > m && t.d <= now ? t.d : m, ''); };
+const spanOf = (scope, key) => scope === 'woche' ? [key, addDays(key, 6)] : [key + '-01', key + '-' + String(daysIn(key.slice(0, 4), +key.slice(5))).padStart(2, '0')];
+const shiftSpan = (scope, key, n) => scope === 'woche' ? addDays(key, 7 * n) : shiftMonth(key, n);
+/* tag merkt sich Kategorien über mehrere Aufrufe während desselben Zeichnens */
+function review(s, scope, key, tag = new Map()) {
+  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = s.tx.reduce((m, t) => t.d < m ? t.d : m, '9999'), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); };
+  /* Am Ende eines Zeitraums gibt es oft ein paar Tage keine Buchung, er gilt trotzdem als vollständig */
+  const done = today() > b && till >= addDays(b, week ? -2 : -3);
+  const part = ([x, y]) => { const by = new Map(); let n = 0, fixed = 0; for (const t of s.tx) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; } return { by, n, fixed }; };
+  const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), refs = [];
+  for (let i = 1; i <= (week ? 8 : 6); i++) { const k = shiftSpan(scope, key, -i), [x, y] = spanOf(scope, k); if (first > (week ? x : addDays(x, 4))) break; const p = part([x, y]); if (p.n) refs.push(p); }
+  const known = refs.length >= (week ? 2 : 1), m = a.slice(0, 7), pb = planBudget(s, m), items = pb ? s.plans[m.slice(0, 4)].items : [], days = daysIn(m.slice(0, 4), +m.slice(5));
+  /* Für eine Woche zählt vom Budget nur, was jeden Monat anfällt */
+  const budget = c => !week ? (pb ? pb.get(c.id) || 0 : c.b) : Math.round((pb ? items.filter(i => i.c === c.id && i.r === 1).reduce((n, i) => n + due(i, +m.slice(5)), 0) : c.b) * 7 / days);
+  const mean = f => refs.reduce((n, r) => n + f(r), 0) / refs.length, min = week ? 1000 : 2000, rows = [];
+  for (const c of s.cats.filter(isDaily)) {
+    const tx = (now.by.get(c.id) || []).sort((p, q) => p.a - q.a), spent = sum(tx), set = budget(c), usual = known ? Math.max(0, Math.round(mean(r => sum(r.by.get(c.id))))) : null, yard = set || usual;
+    if (!tx.length && !yard) continue;
+    let streak = 0; if (set) for (const r of refs) { if (sum(r.by.get(c.id)) > set * 1.1) streak++; else break; }
+    rows.push({ c, tx, spent, yard, set: set > 0, diff: yard === null ? 0 : spent - yard, streak, n: tx.length, usualN: known ? mean(r => (r.by.get(c.id) || []).length) : 0, usual });
+  }
+  const over = r => r.yard !== null && r.diff >= min && r.diff >= r.yard * 0.1, spent = rows.reduce((n, r) => n + r.spent, 0), comparable = rows.some(r => r.yard !== null), frame = rows.reduce((n, r) => n + (r.yard || 0), 0);
+  const worse = rows.filter(over).sort((p, q) => q.diff - p.diff), better = done ? rows.filter(r => r.yard && -r.diff >= min && -r.diff >= r.yard * 0.1).sort((p, q) => p.diff - q.diff) : [];
+  return { scope, key, a, b, done, till, min, rows, worse, better, spent, frame, comparable, diff: spent - frame, fixed: now.fixed, n: now.n, refs: refs.length, budgets: rows.some(r => r.set), usuals: rows.some(r => !r.set && r.yard !== null) };
+}
+/* Letzter vollständig importierter Monat oder letzte vollständige Woche */
+function lastDone(s, scope, tag) {
+  const till = dataTill(s); if (!till) return null;
+  for (let i = 0, k = scope === 'woche' ? weekOf(till) : till.slice(0, 7); i < 4; i++, k = shiftSpan(scope, k, -1)) { const r = review(s, scope, k, tag); if (r.done && r.n) return r; }
+  return null;
+}
+/* Woran lag es? Eine grosse Buchung, öfter als sonst oder teurer als sonst */
+function cause(r) {
+  const top = -(r.tx[0]?.a || 0), avg = r.spent / Math.max(1, r.n), was = r.usualN ? r.usual / r.usualN : 0;
+  if (r.n > 1 && top >= r.diff && top >= r.spent * 0.5) return { k: 'gross', t: r.tx[0] };
+  if (r.usualN && r.n - r.usualN >= 1 && r.n >= r.usualN * 1.25) return { k: 'oft', n: r.n, was: Math.round(r.usualN) };
+  if (was && r.n > 1 && avg >= was * 1.15) return { k: 'teuer', avg, was };
+  return null;
+}
+/* Buchungen nach Händler zusammengefasst, grösste Summe zuerst */
+function places(tx) {
+  const by = new Map();
+  for (const t of tx) { const n = guessWord(t.t) || t.t.slice(0, 40) || 'Ohne Text', k = n.toLowerCase(), o = by.get(k) || { n, count: 0, sum: 0 }; o.count++; o.sum -= t.a; by.set(k, o); }
+  return [...by.values()].sort((p, q) => q.sum - p.sum);
+}
+
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
   const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
@@ -551,7 +603,7 @@ function doubles() {
 function readOpen() { try { const p = JSON.parse(localStorage.getItem(OPEN_KEY)); return p && typeof p.name === 'string' && (p.camt || p.csv) ? p : null; } catch { return null; } }
 function jump() {
   const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');
-  ui.month = last ? last.slice(0, 7) : thisMonth();
+  ui.month = last ? last.slice(0, 7) : thisMonth(); ui.week = weekOf(last || today());
 }
 function save() {
   if (demo || broken) return demo;

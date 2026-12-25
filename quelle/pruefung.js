@@ -119,7 +119,7 @@ function examMonths(e, x) {
     !next.length && !past.length && h('p', {}, 'Noch keine Monate.')];
 }
 
-/* Hinweis in der Ansicht «Monat» */
+/* Hinweis im Rückblick auf einen Monat */
 function examMonthCard() {
   if (!S.exam) return null;
   const e = S.exam, by = examPaid(S), m = ui.month, paid = by.get(m)?.a || 0;

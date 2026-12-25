@@ -49,6 +49,9 @@ header .last { flex: none; margin: 0 10px 0 auto; padding-inline: 12px; border-c
 header .label { margin-top: 14px; }
 header .main-num { font: 500 clamp(48px, 11vw, 76px)/1.1 var(--serif); font-variant-numeric: tabular-nums; margin: 2px 0 4px; overflow-wrap: anywhere; }
 header .main-num small { font-size: .5em; }
+header .track { height: 12px; max-width: 520px; margin: 18px 0 0; background: rgba(231, 246, 242, .22); }
+header .track i { background: var(--on-head); }
+header .foot { margin-top: 14px; font-size: 14px; opacity: .85; }
 header .main-num.word { font-size: 48px; }
 .round { background: none; border: 0; color: inherit; width: 44px; height: 44px; padding: 10px; display: grid; place-items: center; }
 
@@ -164,6 +167,7 @@ option { background: var(--card); color: var(--text); }
 .wide .wrap { max-width: 1016px; padding-inline: 28px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 36px; align-items: start; }
 .columns > section { margin-top: 0; }
+.columns > div > :first-child { margin-top: 0; }
 
 /* Zusammengefasste Zeilen in einer Karte */
 .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }

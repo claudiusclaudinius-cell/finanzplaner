@@ -70,6 +70,9 @@ header .last { flex: none; margin: 0 10px 0 auto; padding-inline: 12px; border-c
 header .label { margin-top: 14px; }
 header .main-num { font: 500 clamp(48px, 11vw, 76px)/1.1 var(--serif); font-variant-numeric: tabular-nums; margin: 2px 0 4px; overflow-wrap: anywhere; }
 header .main-num small { font-size: .5em; }
+header .track { height: 12px; max-width: 520px; margin: 18px 0 0; background: rgba(231, 246, 242, .22); }
+header .track i { background: var(--on-head); }
+header .foot { margin-top: 14px; font-size: 14px; opacity: .85; }
 header .main-num.word { font-size: 48px; }
 .round { background: none; border: 0; color: inherit; width: 44px; height: 44px; padding: 10px; display: grid; place-items: center; }
 
@@ -185,6 +188,7 @@ option { background: var(--card); color: var(--text); }
 .wide .wrap { max-width: 1016px; padding-inline: 28px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 36px; align-items: start; }
 .columns > section { margin-top: 0; }
+.columns > div > :first-child { margin-top: 0; }
 
 /* Zusammengefasste Zeilen in einer Karte */
 .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -732,6 +736,58 @@ function readExam(x) {
   return { from: x.from, learn: x.learn, exam: x.exam, back: x.back, have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
 }
 
+/* ---------- Rückblick: ein Monat oder eine Woche, verglichen mit dem Rahmen ----------
+   Rahmen einer Kategorie = Budget. Wo keines steht, der eigene Durchschnitt der Monate oder Wochen davor.
+   Verglichen wird nur der Alltag. Fixkosten lassen sich von Monat zu Monat kaum beeinflussen. */
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const weekOf = d => addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));      // Montag dieser Woche
+const isDaily = c => c.k === 'aus' && c.id !== OPEN && !FIXED.includes(c.id);
+const dataTill = s => { const now = today(); return s.tx.reduce((m, t) => t.d > m && t.d <= now ? t.d : m, ''); };
+const spanOf = (scope, key) => scope === 'woche' ? [key, addDays(key, 6)] : [key + '-01', key + '-' + String(daysIn(key.slice(0, 4), +key.slice(5))).padStart(2, '0')];
+const shiftSpan = (scope, key, n) => scope === 'woche' ? addDays(key, 7 * n) : shiftMonth(key, n);
+/* tag merkt sich Kategorien über mehrere Aufrufe während desselben Zeichnens */
+function review(s, scope, key, tag = new Map()) {
+  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = s.tx.reduce((m, t) => t.d < m ? t.d : m, '9999'), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); };
+  /* Am Ende eines Zeitraums gibt es oft ein paar Tage keine Buchung, er gilt trotzdem als vollständig */
+  const done = today() > b && till >= addDays(b, week ? -2 : -3);
+  const part = ([x, y]) => { const by = new Map(); let n = 0, fixed = 0; for (const t of s.tx) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; } return { by, n, fixed }; };
+  const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), refs = [];
+  for (let i = 1; i <= (week ? 8 : 6); i++) { const k = shiftSpan(scope, key, -i), [x, y] = spanOf(scope, k); if (first > (week ? x : addDays(x, 4))) break; const p = part([x, y]); if (p.n) refs.push(p); }
+  const known = refs.length >= (week ? 2 : 1), m = a.slice(0, 7), pb = planBudget(s, m), items = pb ? s.plans[m.slice(0, 4)].items : [], days = daysIn(m.slice(0, 4), +m.slice(5));
+  /* Für eine Woche zählt vom Budget nur, was jeden Monat anfällt */
+  const budget = c => !week ? (pb ? pb.get(c.id) || 0 : c.b) : Math.round((pb ? items.filter(i => i.c === c.id && i.r === 1).reduce((n, i) => n + due(i, +m.slice(5)), 0) : c.b) * 7 / days);
+  const mean = f => refs.reduce((n, r) => n + f(r), 0) / refs.length, min = week ? 1000 : 2000, rows = [];
+  for (const c of s.cats.filter(isDaily)) {
+    const tx = (now.by.get(c.id) || []).sort((p, q) => p.a - q.a), spent = sum(tx), set = budget(c), usual = known ? Math.max(0, Math.round(mean(r => sum(r.by.get(c.id))))) : null, yard = set || usual;
+    if (!tx.length && !yard) continue;
+    let streak = 0; if (set) for (const r of refs) { if (sum(r.by.get(c.id)) > set * 1.1) streak++; else break; }
+    rows.push({ c, tx, spent, yard, set: set > 0, diff: yard === null ? 0 : spent - yard, streak, n: tx.length, usualN: known ? mean(r => (r.by.get(c.id) || []).length) : 0, usual });
+  }
+  const over = r => r.yard !== null && r.diff >= min && r.diff >= r.yard * 0.1, spent = rows.reduce((n, r) => n + r.spent, 0), comparable = rows.some(r => r.yard !== null), frame = rows.reduce((n, r) => n + (r.yard || 0), 0);
+  const worse = rows.filter(over).sort((p, q) => q.diff - p.diff), better = done ? rows.filter(r => r.yard && -r.diff >= min && -r.diff >= r.yard * 0.1).sort((p, q) => p.diff - q.diff) : [];
+  return { scope, key, a, b, done, till, min, rows, worse, better, spent, frame, comparable, diff: spent - frame, fixed: now.fixed, n: now.n, refs: refs.length, budgets: rows.some(r => r.set), usuals: rows.some(r => !r.set && r.yard !== null) };
+}
+/* Letzter vollständig importierter Monat oder letzte vollständige Woche */
+function lastDone(s, scope, tag) {
+  const till = dataTill(s); if (!till) return null;
+  for (let i = 0, k = scope === 'woche' ? weekOf(till) : till.slice(0, 7); i < 4; i++, k = shiftSpan(scope, k, -1)) { const r = review(s, scope, k, tag); if (r.done && r.n) return r; }
+  return null;
+}
+/* Woran lag es? Eine grosse Buchung, öfter als sonst oder teurer als sonst */
+function cause(r) {
+  const top = -(r.tx[0]?.a || 0), avg = r.spent / Math.max(1, r.n), was = r.usualN ? r.usual / r.usualN : 0;
+  if (r.n > 1 && top >= r.diff && top >= r.spent * 0.5) return { k: 'gross', t: r.tx[0] };
+  if (r.usualN && r.n - r.usualN >= 1 && r.n >= r.usualN * 1.25) return { k: 'oft', n: r.n, was: Math.round(r.usualN) };
+  if (was && r.n > 1 && avg >= was * 1.15) return { k: 'teuer', avg, was };
+  return null;
+}
+/* Buchungen nach Händler zusammengefasst, grösste Summe zuerst */
+function places(tx) {
+  const by = new Map();
+  for (const t of tx) { const n = guessWord(t.t) || t.t.slice(0, 40) || 'Ohne Text', k = n.toLowerCase(), o = by.get(k) || { n, count: 0, sum: 0 }; o.count++; o.sum -= t.a; by.set(k, o); }
+  return [...by.values()].sort((p, q) => q.sum - p.sum);
+}
+
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
   const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
@@ -780,7 +836,7 @@ function doubles() {
 function readOpen() { try { const p = JSON.parse(localStorage.getItem(OPEN_KEY)); return p && typeof p.name === 'string' && (p.camt || p.csv) ? p : null; } catch { return null; } }
 function jump() {
   const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');
-  ui.month = last ? last.slice(0, 7) : thisMonth();
+  ui.month = last ? last.slice(0, 7) : thisMonth(); ui.week = weekOf(last || today());
 }
 function save() {
   if (demo || broken) return demo;
@@ -909,12 +965,104 @@ function examMonths(e, x) {
     !next.length && !past.length && h('p', {}, 'Noch keine Monate.')];
 }
 
-/* Hinweis in der Ansicht «Monat» */
+/* Hinweis im Rückblick auf einen Monat */
 function examMonthCard() {
   if (!S.exam) return null;
   const e = S.exam, by = examPaid(S), m = ui.month, paid = by.get(m)?.a || 0;
   if (m < e.from || m >= e.learn || !e.rate) return null;
   return h('section', { class: 'list', 'data-k': 'pruefung' }, goCard('zu-pruefung', 0, [line('Für die Anwaltsprüfung', chf(paid)), bar(paid / e.rate, false, 'Anteil der Sparrate'), h('span', { class: 'side' }, paid >= e.rate ? `Sparrate von ${chf(e.rate)} erreicht` : `noch ${chf(e.rate - paid)} von ${chf(e.rate)}`)], { tab: 'pruefung', exam: 'stand' }));
+}
+
+/* ---------- Ansichten «Start» und «Rückblick» ---------- */
+const shortDay = (d, year) => `${+d.slice(8)}. ${MONTHS[+d.slice(5, 7) - 1]}${year ? ' ' + d.slice(0, 4) : ''}`;
+const weekName = (k, short) => { const e = addDays(k, 6), mon = d => { const n = MONTHS[+d.slice(5, 7) - 1]; return short && n.length > 4 ? n.slice(0, 3) + '.' : n; }; return `${+k.slice(8)}. ${k.slice(5, 7) === e.slice(5, 7) ? '' : mon(k) + ' '}bis ${+e.slice(8)}. ${mon(e)}`; };
+const spanName = r => r.scope === 'woche' ? weekName(r.key) : showMonth(r.key);
+/* Die App kennt nur, was importiert ist. Deshalb steht überall dabei, bis wann. */
+function dataAge() {
+  const till = dataTill(S); if (!till) return null;
+  const n = Math.round((Date.parse(today()) - Date.parse(till)) / 864e5);
+  return { till, n, text: `Importiert bis ${shortDay(till, true)}${n ? n === 1 ? ', gestern' : `, vor ${n} Tagen` : ', heute'}` };
+}
+/* Breite Fenster: zwei Spalten, sonst untereinander */
+const split = (left, right) => WIDE.matches ? h('div', { class: 'columns' }, h('div', {}, left), h('div', {}, right)) : null;
+
+/* ---------- Start: das Ziel zuerst, dann was der letzte Monat dazu beiträgt ---------- */
+function viewHome() {
+  const e = S.exam, x = e && examStatus(S), goal = x && x.target > 0, age = dataAge(), tag = new Map(), month = lastDone(S, 'monat', tag), week = lastDone(S, 'woche', tag), learning = x && (x.phase === 'lernen' || x.phase === 'fertig');
+  const head = goal ? { label: learning ? 'Für die Anwaltsprüfung noch vorhanden' : 'Für die Anwaltsprüfung gespart', number: chf(x.total), meter: x.total / x.target, sub: [['Ziel', chf(x.target)], !learning && ['Fehlt noch', chf(Math.max(0, x.target - x.total))], learning ? ['Prüfung', showMonth(e.exam)] : ['Lernbeginn', showMonth(e.learn)]] }
+    : { label: 'Sparen für die', number: 'Anwaltsprüfung', word: true, sub: e ? 'Dein Zielbetrag fehlt noch.' : 'Du hast noch keinen Sparplan.' };
+  const plan = goal ? homeGoal(e, x, learning) : h('section', { 'data-k': 'ziel' }, h('h2', {}, 'Dein Ziel'), h('p', {}, 'Trag ein, was die Lernzeit kostet und wann sie beginnt. Danach zeigt dir diese Seite, wie weit du bist.'), h('div', { class: 'row' }, plainBtn('ziel-neu', e ? 'Bedarf eintragen' : 'Sparplan erstellen', () => go({ tab: 'pruefung', exam: e ? 'bedarf' : 'stand' }), 'btn main')));
+  const old = (!age || age.n > 9) && !demo && h('section', { 'data-k': 'alt' }, h('div', { class: 'card pad in' }, h('p', {}, age ? `Dein letzter Auszug reicht bis ${shortDay(age.till, true)}. Für einen aktuellen Rückblick importiere einen neuen.` : 'Importiere deinen Kontoauszug, dann siehst du hier auch, wo du mehr sparen kannst.'), !WIDE.matches && h('div', { class: 'row' }, importButton(true)[0])));
+  const back = S.tx.length > 0 && homeReview(month, week, x, learning);
+  return { key: 'start', ...head, foot: age?.text, imports: !!old, body: split([back], [plan, old]) || [plan, old, back] };
+}
+function homeGoal(e, x, learning) {
+  const now = thisMonth(), end = `Ende ${showMonth(shiftMonth(e.learn, -1))}`, to = { tab: 'pruefung', exam: 'stand' }, card = (title, warn, text) => goCard('ziel', 0, [h('span', { class: 'name' }, title), h('br'), h('span', { class: warn ? 'warn' : 'side' }, text)], to);
+  return h('section', { 'data-k': 'ziel' }, h('h2', {}, 'Dein Ziel'), h('div', { class: 'list' },
+    learning ? (x.phase === 'fertig' ? card('Die Lernzeit ist vorbei', false, 'Zum Sparplan') : x.total >= x.soll ? card('Es reicht', false, `Für Ende ${showMonth(now)} sind noch ${chf(x.soll)} vorgesehen`) : card('Es wird knapp', true, `Für Ende ${showMonth(now)} fehlen ${chf(x.soll - x.total)}`))
+      : x.total >= x.target ? card('Ziel erreicht', false, `${chf(x.total - x.target)} mehr als nötig`)
+      : !e.rate ? card('Sparrate festlegen', false, x.need === null ? 'Bis zum Lernbeginn bleibt kein Monat mehr zum Sparen' : `Nötig sind ${chf(x.need)} pro Monat`)
+      : x.short <= 0 ? card('Auf Kurs', false, `Mit ${chf(e.rate)} pro Monat reicht es bis ${end}`)
+      : card('Noch nicht auf Kurs', true, x.need === null ? `Bis ${end} fehlen ${chf(x.short)}` : `Es braucht ${chf(x.need)} pro Monat statt ${chf(e.rate)}`),
+    x.phase === 'sparen' && e.rate > 0 && x.total < x.target && goCard('ziel-monat', 1, [line(`Zurückgelegt im ${MONTHS[+now.slice(5) - 1]}`, chf(x.paid)), bar(x.paid / e.rate, false, 'Anteil der Sparrate'), h('span', { class: 'side' }, x.paid >= e.rate ? 'Sparrate erreicht' : `noch ${chf(e.rate - x.paid)} von ${chf(e.rate)}`)], to)));
+}
+/* Kurzes Urteil über einen Zeitraum */
+const verdict = r => { const [up, down, even] = !r.usuals ? ['über dem Budget', 'unter dem Budget', 'Wie budgetiert'] : !r.budgets ? ['mehr als üblich', 'weniger als üblich', 'Wie üblich'] : ['über deinem Rahmen', 'unter deinem Rahmen', 'In deinem Rahmen'];
+  return !r.comparable ? 'Noch kein Vergleich möglich' : r.diff >= r.min ? `${chf(r.diff)} ${up}` : -r.diff >= r.min ? `${chf(-r.diff)} ${down}` : even; };
+const toReview = (r, open = '') => ({ tab: 'monat', scope: r.scope, [r.scope === 'woche' ? 'week' : 'month']: r.key, open });
+function homeReview(month, week, x, learning) {
+  if (!month && !week) return h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('p', {}, 'Sobald eine ganze Woche oder ein ganzer Monat importiert ist, siehst du hier, wie es lief und wo du sparen kannst.'), h('div', { class: 'row' }, plainBtn('zum-monat', 'Laufenden Monat ansehen', () => go({ tab: 'monat', scope: 'monat' }))));
+  const r = month?.comparable ? month : week?.comparable ? week : null, top = r ? r.worse.slice(0, 3) : [], sum = top.reduce((n, z) => n + z.diff, 0);
+  const entry = (z, i, title) => goCard('rb-' + z.scope, i, [line(title, chf(z.spent)), z.frame > 0 && bar(z.spent / z.frame, z.diff >= z.min, 'Anteil des Rahmens'), h('span', { class: z.comparable && z.diff >= z.min ? 'warn' : 'side' }, verdict(z))], toReview(z));
+  return [h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('p', { class: 'side' }, 'Deine Alltagsausgaben, ohne Miete und andere Fixkosten.'), h('div', { class: 'list' }, month && entry(month, 2, showMonth(month.key)), week && entry(week, 3, 'Woche ' + weekName(week.key)))),
+    r && h('section', { 'data-k': 'besser' }, h('h2', {}, 'Hier kannst du sparen'), !top.length ? h('p', {}, `${r.scope === 'woche' ? 'In der Woche' : 'Im ' + showMonth(r.key)} hast du in keiner Kategorie deutlich mehr ausgegeben als vorgesehen oder üblich.`)
+      : [h('p', { class: 'side' }, r.scope === 'woche' ? 'Gemessen an der letzten vollständigen Woche.' : `Gemessen am ${showMonth(r.key)}.`), h('div', { class: 'list' }, top.map((z, i) => goCard('sp-' + z.c.id, 4 + i, [line(z.c.n, h('span', { class: 'warn' }, '+' + chf(z.diff))), h('span', { class: 'side' }, why(z) || compared(z, r))], toReview(r, 'r-' + z.c.id)))),
+        r.scope === 'monat' && x && x.target > 0 && !learning && x.total < x.target && h('p', { style: 'margin-top:14px', 'data-k': 'wirkung' }, effect(sum, x))])];
+}
+/* Was das Verbesserte für das Sparziel bedeutet */
+function effect(sum, x) {
+  const e = S.exam, miss = e.rate && x.short > 0 && x.need !== null ? x.need - e.rate : 0;
+  if (miss > 0) return sum >= miss ? `Zusammen sind das ${chf(sum)}. Damit könntest du die ${chf(miss)} decken, die dir pro Monat für die Anwaltsprüfung fehlen.` : `Zusammen sind das ${chf(sum)}. Für die Anwaltsprüfung fehlen dir pro Monat ${chf(miss)}, das wäre ein Teil davon.`;
+  return x.future > 1 ? `Zusammen sind das ${chf(sum)}. Sparst du das jeden Monat, hast du bis zum Lernbeginn ${chf(sum * x.future)} mehr.` : `Zusammen sind das ${chf(sum)}.`;
+}
+function why(z) {
+  const c = cause(z); if (!c) return '';
+  return c.k === 'gross' ? `Vor allem eine Buchung von ${chf(-c.t.a)}` : c.k === 'oft' ? `${c.n} Buchungen statt üblich ${c.was}` : `Pro Buchung ${chf(c.avg)} statt üblich ${chf(c.was)}`;
+}
+const compared = (z, r) => z.yard === null ? 'Noch kein Vergleich' : z.set ? `${r.scope === 'woche' ? 'Wochenbudget' : 'Budget'} ${chf(z.yard)}` : `üblich ${chf(z.yard)}`;
+
+/* ---------- Rückblick auf einen Monat oder eine Woche ---------- */
+function viewReview() {
+  const week = ui.scope === 'woche', r = review(S, ui.scope, week ? ui.week : ui.month), age = dataAge();
+  const base = { top: segments('scope', ui.scope, [['woche', 'Woche'], ['monat', 'Monat']], v => go({ scope: v })), foot: age?.text };
+  if (week) return { key: 'woche', ...base, period: [weekName(ui.week, true), n => settle({ week: addDays(ui.week, 7 * n), sure: '', open: '' })], label: 'Im Alltag ausgegeben', number: chf(r.spent), sub: [r.comparable && [!r.usuals ? 'Wochenbudget' : !r.budgets ? 'Üblich' : 'Rahmen', chf(r.frame)], r.fixed > 0 && ['Fixkosten', chf(r.fixed)]],
+    body: split([reviewParts(r)], [weekRest(r)]) || [reviewParts(r), weekRest(r)] };
+  const { x, open, budget, rest } = monthParts(), exam = examMonthCard();
+  return { key: 'monat', ...base, period: [showMonth(ui.month), n => settle({ month: shiftMonth(ui.month, n), sure: '', open: '' })], label: 'Ausgegeben', number: chf(x.out), sub: [['Einnahmen', chf(x.inn)], x.inv && (x.inv > 0 ? ['Zurückgelegt', chf(x.inv)] : ['Bezogen', chf(-x.inv)]), ['Übrig', chf(x.rest)]],
+    body: split([reviewParts(r), budget], [exam, open, rest]) || [open, reviewParts(r), exam, budget, rest] };
+}
+function reviewParts(r) {
+  const week = r.scope === 'woche', name = week ? 'Woche' : 'Monat', running = !r.done && r.till < r.b;
+  if (!r.n) return h('section', { 'data-k': 'urteil' }, h('p', {}, r.a > r.till ? `Für diese${week ? '' : 'n'} ${name} ist noch nichts importiert.` : `In diese${week ? 'r' : 'm'} ${name} gibt es keine Buchungen.`));
+  const title = running && r.comparable && r.diff < r.min ? `Bisher ${chf(r.spent)} von ${chf(r.frame)}` : verdict(r);
+  return [h('section', { 'data-k': 'urteil' }, h('h2', {}, running ? 'Wie läuft es?' : 'Wie lief es?'), h('div', { class: 'card pad in' }, h('h3', { class: r.comparable && r.diff >= r.min ? 'warn' : '' }, title), r.frame > 0 && bar(r.spent / r.frame, r.diff >= r.min, 'Anteil des Rahmens'),
+      running && h('p', { class: 'side' }, `Noch nicht vollständig, importiert bis ${shortDay(r.till)}.`),
+      h('p', { class: 'side' }, !r.comparable ? `Trag unter ${week ? '«Monat»' : '«Budget»'} Budgets ein oder importiere frühere Monate, dann kann die App vergleichen.` : `Alltagsausgaben ohne Fixkosten, verglichen mit ${!r.usuals ? 'deinem Budget' : `${r.budgets ? 'deinem Budget und, wo keines steht, mit ' : ''}deinem Durchschnitt aus ${r.refs === 1 ? `de${week ? 'r Woche' : 'm Monat'} davor` : `den ${r.refs} ${week ? 'Wochen' : 'Monaten'} davor`}`}.`))),
+    r.worse.length > 0 && h('section', { 'data-k': 'schlechter' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, r.worse.map((z, i) => reviewCard(z, i + 1, r)))),
+    r.better.length > 0 && h('section', { 'data-k': 'gut' }, h('h2', {}, 'Das lief gut'), h('div', { class: 'card pad in' }, pairs(r.better.map(z => [z.c.n, `${chf(-z.diff)} weniger`]))))];
+}
+function reviewCard(z, i, r) {
+  const list = places(z.tx), over = r.worse.includes(z), text = over && why(z), days = r.scope === 'woche' ? 7 : daysIn(r.key.slice(0, 4), +r.key.slice(5));
+  return fold('r-' + z.c.id, i, [line(z.c.n, over ? h('span', { class: 'warn' }, '+' + chf(z.diff)) : chf(z.spent)), h('span', { class: 'side' }, over ? `${chf(z.spent)}, ${compared(z, r)}` : compared(z, r)), text && [h('br'), h('span', { class: 'side' }, text)]], () => [
+    pairs([['Ausgegeben', exact(z.spent)], z.yard !== null && [z.set ? r.scope === 'woche' ? 'Budget für eine Woche' : 'Budget' : 'Üblich', exact(z.yard)], z.yard !== null && [z.diff > 0 ? 'Darüber' : 'Darunter', exact(Math.abs(z.diff)), over ? 'warn' : 'sum']]),
+    over && r.scope === 'monat' && z.streak > 0 && h('p', {}, `Das ist der ${z.streak + 1}. Monat in Folge über dem Budget. Vielleicht ist das Budget zu knapp.`),
+    list.length > 0 && [h('h3', {}, 'Wofür'), pairs(list.slice(0, 6).map(p => [p.n + (p.count > 1 ? `, ${p.count} Mal` : ''), exact(p.sum)]))],
+    over && r.scope === 'monat' && z.yard * 7 / days >= 500 && z.n > 2 && h('p', { class: 'side' }, `Im Rahmen bleibst du mit rund ${chf(Math.floor(z.yard * 7 / days / 500) * 500)} pro Woche.`),
+    r.scope === 'monat' && plainBtn('r-alle-' + z.c.id, 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: z.c.id, q: '', span: 'monat' }), 'link')]);
+}
+function weekRest(r) {
+  const list = r.rows.filter(z => z.tx.length && !r.worse.includes(z)).sort((p, q) => q.spent - p.spent);
+  return list.length > 0 && h('section', { 'data-k': 'uebrige' }, h('h2', {}, r.worse.length ? 'Übrige Ausgaben' : 'Ausgaben'), h('div', { class: 'list' }, list.map((z, i) => reviewCard(z, i + 2, r))));
 }
 
 /* ---------- Zeichnen: neue Ansicht berechnen und nur Unterschiede übernehmen, damit Bewegungen weich laufen ---------- */
@@ -933,7 +1081,7 @@ function h(tag, props, ...kids) {
 }
 const ICONS = {
   menu: 'M4 7h16M4 12h16M4 17h16', close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', check: 'M5 12.5l4.5 4.5L19 7.5',
-  pruefung: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z', monat: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', planung: 'M4 19h16M7 19v-6M12 19V6M17 19v-9', buchungen: 'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01', verlauf: 'M4 17l5-5 4 3 7-8',
+  start: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', pruefung: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z', monat: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', planung: 'M4 19h16M7 19v-6M12 19V6M17 19v-9', buchungen: 'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01', verlauf: 'M4 17l5-5 4 3 7-8',
   vermoegen: 'M4 7h14v12H4zM4 7l10-3v3M14 13h6M20 11v4', einstellungen: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4', mehr: 'M4.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M11.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0', sort: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3',
 };
 function icon(name) {
@@ -961,8 +1109,8 @@ function morph(a, b) {
 }
 
 /* ---------- Zustand der Ansicht ---------- */
-const TABS = [['monat', 'Monat'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'monat', month: thisMonth(), year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
+const TABS = [['start', 'Start'], ['monat', 'Rückblick'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
+let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newKind: 'aus' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -973,7 +1121,7 @@ const WIDE = matchMedia('(min-width: 1000px)');
 WIDE.addEventListener('change', () => render());
 /* Im Kopfbereich ist wenig Platz: gleicher Knopf, kurzes Wort */
 function shortImport() { const b = importButton()[0]; b.className = 'btn last'; b.setAttribute('aria-label', 'Import: Kontoauszug importieren'); b.querySelector('b').textContent = 'Import'; return b; }
-const QUICK = ['monat', 'pruefung', 'planung', 'buchungen'];
+const QUICK = ['start', 'monat', 'pruefung', 'buchungen'];
 const TOUCH = matchMedia('(any-pointer: coarse)').matches;
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
@@ -1087,21 +1235,21 @@ const importButton = main => filePick('import', 'Kontoauszug importieren', '.csv
 
 /* ---------- Seite ---------- */
 function render() {
-  const need = !S.tx.length && !ui.pre && !['einstellungen', 'planung', 'vermoegen', 'pruefung'].includes(ui.tab);
-  const v = ui.pre ? viewPreview() : need ? viewStart() : { monat: viewMonth, pruefung: viewExam, planung: viewPlan, buchungen: viewTx, verlauf: viewHistory, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
+  const need = !S.tx.length && !ui.pre && !['einstellungen', 'planung', 'vermoegen', 'pruefung'].includes(ui.tab) && !(ui.tab === 'start' && S.exam);
+  const v = ui.pre ? viewPreview() : need ? viewStart() : { start: viewHome, monat: viewReview, pruefung: viewExam, planung: viewPlan, buchungen: viewTx, verlauf: viewHistory, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
   const off = ui.menu, name = ui.pre ? 'Import prüfen' : TABS.find(t => t[0] === ui.tab)[1];
-  const wide = WIDE.matches, title = need ? 'Finanzplaner' : name, fetchable = ['monat', 'buchungen'].includes(ui.tab) && !need && !ui.pre;
+  const wide = WIDE.matches, title = need || (ui.tab === 'start' && !ui.pre) ? 'Finanzplaner' : name, fetchable = ['start', 'monat', 'buchungen'].includes(ui.tab) && !need && !ui.pre;
   const item = id => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), TABS.find(t => t[0] === id)[1]);
   const quick = (id, label, symbol, on, onclick, more) => h('button', { type: 'button', 'data-k': 'tab-' + id, 'aria-current': on ? 'page' : undefined, onclick, ...more }, h('i', {}, icon(symbol)), label);
   const step = (n, label, k) => h('button', { type: 'button', class: 'round', 'aria-label': label, 'data-k': k, onclick: () => v.period[1](n) }, icon(n < 0 ? 'left' : 'right'));
   const next = h('div', { id: 'app', class: wide ? 'wide' : '' },
     h('div', { class: 'page', 'data-k': 'page' }, h('header', { inert: off }, h('div', { class: 'wrap' },
       h('div', { class: 'bar' + (v.period ? ' period' : '') }, v.period ? [step(-1, 'Zurück', 'prev'), h('h1', { 'aria-label': title + ', ' + v.period[0] }, v.period[0]), step(1, 'Weiter', 'next')] : h('h1', {}, title),
-        !wide && fetchable && shortImport()),
-      h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, bigNum(v.number)), v.sub && (Array.isArray(v.sub) ? figures(v.sub) : h('p', { 'data-k': 'sub' }, v.sub)))),
+        !wide && fetchable && !v.imports && shortImport()),
+      h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, bigNum(v.number)), v.sub && (Array.isArray(v.sub) ? figures(v.sub) : h('p', { 'data-k': 'sub' }, v.sub)), v.meter !== undefined && bar(v.meter, false, 'Anteil des Zielbetrags'), v.foot && h('p', { class: 'foot', 'data-k': 'foot' }, v.foot))),
     h('main', { inert: off, tabindex: '-1', class: ui.opening ? 'opening' : '' }, h('div', { class: 'wrap' },
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
-      demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'monat' }); }))),
+      demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'start' }); }))),
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
       doubleCard(),
       !ui.pre && ui.later && !demo && h('div', { class: 'card pad', 'data-k': 'spaeter', style: 'margin-bottom:24px' }, h('p', {}, `Dein Auszug «${ui.later.name}» ist noch nicht gespeichert.`), h('div', { class: 'row' }, plainBtn('spaeter-ja', 'Prüfen und speichern', () => go({ pre: ui.later }), 'btn main'), plainBtn('spaeter-nein', 'Verwerfen', () => { dropOpen(); render(); }))),
@@ -1157,7 +1305,7 @@ function takeImport(p, { res, fresh, known, doubt, dates }) {
   navigator.storage?.persist?.().catch(() => {});
   if (p.both) okayPairs(doubt.map(z => [z.old.i, id].sort().join(' ')));       // bewusst gespeichert, also nicht nochmals nachfragen
   dropOpen(); jump();
-  go({ tab: 'monat', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}. Der Auszug reicht vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, mit Eingängen von ${sum(a => Math.max(a, 0))} und Ausgängen von ${sum(a => Math.max(-a, 0))}.${res.balance ? ' Der Schlusssaldo stimmt.' : ''}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''} Rückgängig machen kannst du den Import unter «Einstellungen».` });
+  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}. Der Auszug reicht vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, mit Eingängen von ${sum(a => Math.max(a, 0))} und Ausgängen von ${sum(a => Math.max(-a, 0))}.${res.balance ? ' Der Schlusssaldo stimmt.' : ''}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''} Rückgängig machen kannst du den Import unter «Einstellungen».` });
   return null;
 }
 const pairList = list => [h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(neu.d)}, ${exact(neu.a, true)}`), h('p', { class: 'side any' }, 'Vorhanden: ' + (old.t || 'Ohne Text')), h('p', { class: 'side any' }, 'Im Auszug: ' + (neu.t || 'Ohne Text'))))),
@@ -1192,22 +1340,19 @@ function viewPreview() {
       fresh.length > 8 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${fresh.length - 8} weitere`))] };
 }
 
-/* ---------- Monat ---------- */
-/* Breite Fenster: Budget links, der Rest daneben */
-const columns = (exam, open, budget, ...rest) => WIDE.matches ? h('div', { class: 'columns' }, budget, h('div', {}, exam, open, rest)) : [exam, open, budget, rest];
+/* ---------- Budget eines Monats, Teil der Ansicht «Rückblick» ---------- */
 function budgetLine(spent, limit, word) {
   return !limit ? null : spent > limit ? h('span', { class: 'warn' }, `${chf(spent - limit)} über ${word}`) : h('span', { class: 'side' }, `noch ${chf(limit - spent)} von ${chf(limit)}`);
 }
-function viewMonth() {
+function monthParts() {
   const x = sums(S, ui.month), pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), budget = c => pb ? pb.get(c.id) || 0 : c.b, spent = c => -x.by.get(c.id) || 0;
   const cats = S.cats.filter(c => c.k === 'aus' && (c.id !== OPEN || spent(c) || budget(c))), total = cats.reduce((n, c) => n + budget(c), 0), tax = pb && S.plans[year].tax;
   const inn = S.cats.filter(c => c.k === 'ein' && x.by.get(c.id)), inv = S.cats.filter(c => c.k === 'anlage' && !(S.exam && c === examCat(S)) && (x.by.get(c.id) || pb?.get(c.id)));
   /* Überschrittene Budgets zuerst, Kategorien ohne Ausgabe und ohne Budget erst auf Wunsch */
   const over = c => budget(c) > 0 && spent(c) > budget(c), idle = cats.filter(c => !spent(c) && !budget(c)), shown = [...cats.filter(over), ...cats.filter(c => !over(c) && (ui.empty || !idle.includes(c)))];
-  return { key: 'monat', period: [showMonth(ui.month), n => settle({ month: shiftMonth(ui.month, n), sure: '' })], label: 'Übrig', number: chf(x.rest), sub: [['Einnahmen', chf(x.inn)], ['Ausgaben', chf(x.out)], x.inv && (x.inv > 0 ? ['Zurückgelegt', chf(x.inv)] : ['Bezogen', chf(-x.inv)])], body: columns(
-    examMonthCard(),
-    x.open > 0 && h('section', { class: 'list', 'data-k': 'offen' }, goCard('offen', 0, [h('span', { class: 'name' }, 'Buchungen zuordnen'), h('br'), h('span', { class: 'side' }, x.open === 1 ? '1 Buchung hat noch keine Kategorie' : `${x.open} Buchungen haben noch keine Kategorie`)], { tab: 'buchungen', cat: OPEN, q: '', span: 'monat' })),
-    h('section', { 'data-k': 'budget' }, h('h2', {}, 'Budget'),
+  return { x,
+    open: x.open > 0 && h('section', { class: 'list', 'data-k': 'offen' }, goCard('offen', 0, [h('span', { class: 'name' }, 'Buchungen zuordnen'), h('br'), h('span', { class: 'side' }, x.open === 1 ? '1 Buchung hat noch keine Kategorie' : `${x.open} Buchungen haben noch keine Kategorie`)], { tab: 'buchungen', cat: OPEN, q: '', span: 'monat' })),
+    budget: h('section', { 'data-k': 'budget' }, h('h2', {}, 'Budget'),
       total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(x.out)), bar(x.out / total, x.out > total, 'Anteil des Budgets'), budgetLine(x.out, total, 'Budget')))),
       tax && tax.a > 0 && +ui.month.slice(5) >= tax.m && h('p', {}, `Diesen Monat für Steuern zurücklegen: ${chf(tax.a)}`),
       h('div', { class: 'list' }, shown.map((c, i) => {
@@ -1222,9 +1367,9 @@ function viewMonth() {
       })),
       idle.length > 0 && !ui.empty && plainBtn('leere', `${many(idle.length, 'weitere Kategorie', 'weitere Kategorien')} ohne Ausgaben anzeigen`, () => settle({ empty: true }), 'link'),
       h('p', { class: 'side', style: 'margin-top:14px' }, pb ? `Die Budgets kommen aus deiner Planung ${year}.` : 'Klappe eine Kategorie auf, um ihr Budget einzutragen. Es gilt für alle Monate, ausser in Jahren mit einer Planung.')),
-    inv.length > 0 && h('section', { 'data-k': 'anlage' }, h('h2', {}, 'Zurückgelegt'), h('p', { class: 'side' }, 'Zählt nicht als Ausgabe, ist aber nicht mehr auf dem Bankkonto.'), h('div', { class: 'list' }, inv.map((c, i) => { const v = -x.by.get(c.id) || 0, plan = pb?.get(c.id) || 0;
+    rest: [inv.length > 0 && h('section', { 'data-k': 'anlage' }, h('h2', {}, 'Zurückgelegt'), h('p', { class: 'side' }, 'Zählt nicht als Ausgabe, ist aber nicht mehr auf dem Bankkonto.'), h('div', { class: 'list' }, inv.map((c, i) => { const v = -x.by.get(c.id) || 0, plan = pb?.get(c.id) || 0;
       return goCard('a-' + c.id, i, [line(c.n, chf(v)), plan > 0 && [bar(v / plan, false, 'Anteil des Plans'), h('span', { class: 'side' }, `geplant ${chf(plan)}`)]], { tab: 'buchungen', cat: c.id, q: '', span: 'monat' }); }))),
-    inn.length > 0 && h('section', { 'data-k': 'ein' }, h('h2', {}, 'Einnahmen'), h('div', { class: 'list' }, inn.map((c, i) => goCard('e-' + c.id, i, line(c.n, chf(x.by.get(c.id))), { tab: 'buchungen', cat: c.id, q: '', span: 'monat' }))))) };
+    inn.length > 0 && h('section', { 'data-k': 'ein' }, h('h2', {}, 'Einnahmen'), h('div', { class: 'list' }, inn.map((c, i) => goCard('e-' + c.id, i, line(c.n, chf(x.by.get(c.id))), { tab: 'buchungen', cat: c.id, q: '', span: 'monat' }))))] };
 }
 
 /* ---------- Buchungen ---------- */
@@ -1276,9 +1421,9 @@ function viewHistory() {
   return { key: 'verlauf-' + ui.hist, label: 'Im Schnitt pro Monat übrig', number: chf(avg(r => r.rest)), sub: [['Einnahmen', chf(avg(r => r.inn))], ['Ausgaben', chf(avg(r => r.out))], show.some(r => r.inv) && ['Zurückgelegt', chf(avg(r => r.inv))]],
     top: segments('hist', ui.hist, [['6', '6 Monate'], ['12', '12 Monate'], ['24', '24 Monate']], v => go({ hist: v })),
     body: [h('section', {}, h('div', { class: 'card pad in' }, h('div', { class: 'legend' }, h('span', { class: 'inn' }, 'Einnahmen'), h('span', {}, 'Ausgaben')),
-      h('div', { class: 'chart' + (show.length > 12 ? ' tight' : '') }, [...show].reverse().map((r, i) => h('button', { type: 'button', 'data-k': 's-' + r.m, title: showMonth(r.m), 'aria-label': `${showMonth(r.m)}: Einnahmen ${chf(r.inn)}, Ausgaben ${chf(r.out)}`, onclick: () => go({ tab: 'monat', month: r.m }) },
+      h('div', { class: 'chart' + (show.length > 12 ? ' tight' : '') }, [...show].reverse().map((r, i) => h('button', { type: 'button', 'data-k': 's-' + r.m, title: showMonth(r.m), 'aria-label': `${showMonth(r.m)}: Einnahmen ${chf(r.inn)}, Ausgaben ${chf(r.out)}`, onclick: () => go({ tab: 'monat', scope: 'monat', month: r.m }) },
         h('span', { class: 'cols' }, h('i', { class: 'inn', style: `--v:${(r.inn / max).toFixed(4)}` }), h('i', { class: r.out > r.inn ? 'over' : '', style: `--v:${(r.out / max).toFixed(4)}` })), h('span', { class: 'side' }, show.length > 12 && i % 3 ? '\u00a0' : MONTHS[+r.m.slice(5) - 1].slice(0, 3))))))),
-      h('section', { class: 'list' }, show.map((r, i) => goCard('v-' + r.m, i, [line(showMonth(r.m), chf(r.rest)), h('span', { class: 'side' }, `Einnahmen ${chf(r.inn)}, Ausgaben ${chf(r.out)}${r.inv ? `, zurückgelegt ${chf(r.inv)}` : ''}`), r.out > r.inn && [h('br'), h('span', { class: 'warn' }, `${chf(r.out - r.inn)} mehr ausgegeben als eingenommen`)]], { tab: 'monat', month: r.m })))] };
+      h('section', { class: 'list' }, show.map((r, i) => goCard('v-' + r.m, i, [line(showMonth(r.m), chf(r.rest)), h('span', { class: 'side' }, `Einnahmen ${chf(r.inn)}, Ausgaben ${chf(r.out)}${r.inv ? `, zurückgelegt ${chf(r.inv)}` : ''}`), r.out > r.inn && [h('br'), h('span', { class: 'warn' }, `${chf(r.out - r.inn)} mehr ausgegeben als eingenommen`)]], { tab: 'monat', scope: 'monat', month: r.m })))] };
 }
 
 /* ---------- Planung ---------- */
@@ -1299,7 +1444,7 @@ function viewPlanStart(y, period) {
     base.length > 0 && [way('w-alltag', 'Alltagsausgaben aus meinen Buchungen', `Lebensmittel, Freizeit und Ähnliches kommen als Durchschnitt (${base.length === 1 ? showMonth(base[0]) : showMonth(base[0]) + ' bis ' + showMonth(base.at(-1))}). Lohn und Fixkosten planst du neu. Passt, wenn sich dein Einkommen oder deine Wohnsituation ändert.`, step => create(suggestDaily(S), 'Die Alltagsausgaben sind Durchschnitte, gerundet auf 5 Franken. Trag jetzt Lohn und Fixkosten ein und entferne, was du nicht brauchst.')(step), true),
       way('w-alles', 'Alles aus meinen Buchungen', 'Auch Einnahmen und Fixkosten bleiben wie bisher.' + (base.length < 12 ? ' Es ist weniger als ein Jahr vorhanden, Jahresrechnungen können also fehlen.' : ''), step => create(suggest(S), 'Der Vorschlag beruht auf Durchschnitten, gerundet auf 5 Franken. Prüfe jeden Posten und ergänze, was noch fehlt.')(step))],
     way('w-vorlage', 'Vorlage mit üblichen Posten', 'Eine Liste zum Ausfüllen, von Miete bis Ferien.', step => create(templateFor(S).filter(([, c]) => cat(c)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 })), 'Trag jetzt die Beträge ein und entferne, was du nicht brauchst.')(step), !base.length),
-    budgets.length > 0 && way('w-budget', 'Meine Monatsbudgets', 'Übernimmt die Beträge aus der Ansicht «Monat».', step => create(budgets.map(c => ({ n: c.n, c: c.id, a: c.b, r: 1, m: 1, e: 12 })), 'Ergänze noch Einnahmen und Jahresrechnungen.')(step)),
+    budgets.length > 0 && way('w-budget', 'Meine Monatsbudgets', 'Übernimmt die Beträge aus der Ansicht «Rückblick».', step => create(budgets.map(c => ({ n: c.n, c: c.id, a: c.b, r: 1, m: 1, e: 12 })), 'Ergänze noch Einnahmen und Jahresrechnungen.')(step)),
     prev && way('w-vorjahr', `Planung ${prev} fortsetzen`, 'Übernimmt laufende Posten, Kontostand und Steuerrückstellung.', step => { const o = S.plans[prev], end = planMonths(S, prev)[11]; return create(nextItems(o.items), 'Kontostand und Steuerrückstellung stammen aus der Vorschau des alten Plans, bitte anpassen.', { start: end.bal, tax: { a: o.tax.a, m: 1, s: end.tax } })(step); }),
     way('w-leer', 'Leer beginnen', 'Du trägst alles selbst ein.', step => create([], '')(step))) };
 }
@@ -1437,7 +1582,7 @@ function viewSettings() {
       try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
       if (typeof setCfg === 'function') setCfg(null);
       dropOpen(); lastRaw = null;
-      S = emptyState(); broken = false; error = ''; jump(); go({ tab: 'monat' });
+      S = emptyState(); broken = false; error = ''; jump(); go({ tab: 'start' });
     }))] };
 }
 function restore(n) {
@@ -1643,12 +1788,16 @@ function startDemo() {
       .forEach(([d, t, a]) => addTx(S.tx, [{ d: m + '-' + String(d).padStart(2, '0'), t, a }]));
   }
   for (let i = 5; i >= 0; i--) addTx(S.tx, [{ d: shiftMonth(now, -i) + '-27', t: 'Dauerauftrag Sparen Anwaltsprüfung', a: -50000 }]);
+  /* Ein Monat, der nicht so gut lief, damit der Rückblick etwas zu zeigen hat */
+  const last = shiftMonth(now, -1);
+  addTx(S.tx, [['06', 'Café Beispiel', -1840], ['07', 'Restaurant Sonne', -6250], ['13', 'Pizzeria Beispiel', -4480], ['20', 'Restaurant Sonne', -7120], ['14', 'Zalando Bestellung', -18990], ['21', 'Theater Beispiel', -6800]].map(([d, t, a]) => ({ d: last + '-' + d, t, a })));
+  S.tx = S.tx.filter(t => t.d <= addDays(today(), -3));            // ein Auszug ist nie ganz aktuell
   const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 40, 1500, 200, 200, 300];
   S.worth = { bank: { a: 1240000, d: today() }, inv: { a: 685000, d: today() } };
   S.plans[ui.year] = { start: 900000, goal: 0, tax: { a: 65000, m: 1, s: 0 }, items: TEMPLATE.map(([n, c, r, m], i) => ({ id: uid(), n, c, a: amounts[i] * 100, r, m, e: 12 })).filter(i => i.a) };
   const cost = [1550, 480, 400, 300, 30, 1500, 2400, 350, 550, 3000];
   S.exam = { ...newExam(emptyState(), shiftMonth(now, -5)), have: 200000, rate: 100000, learn: shiftMonth(now, 13), exam: shiftMonth(now, 16), back: shiftMonth(now, 18), items: EXAM_COSTS.map(([id, n, r], i) => ({ id, n, a: cost[i] * 100, r })) };
-  jump(); go({ tab: 'monat' });
+  jump(); go({ tab: 'start' });
 }
 
 load();

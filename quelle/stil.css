@@ -162,6 +162,9 @@ option { background: var(--card); color: var(--text); }
 .switch[aria-checked=true] i { background: var(--accent); }
 .switch[aria-checked=true] i::after { transform: translateX(20px); background: var(--card); }
 
+.picks { display: grid; gap: 10px; justify-items: start; }
+.picks .switch span { line-height: 1.35; }
+
 /* Menüs */
 .pop { position: relative; }
 .pop > div { position: absolute; z-index: 5; right: 0; top: calc(100% + 6px); min-width: 210px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; transform-origin: top right; transform: scale(.85); opacity: 0; visibility: hidden; transition: transform var(--t) var(--ease), opacity 200ms ease-out, visibility 0s 200ms; }

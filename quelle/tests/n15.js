@@ -39,7 +39,7 @@ A.deepEqual(r.rev,[90000,0,0,false,1,true]);A.deepEqual(r.wk,[21000,14000,1,true
 A.deepEqual(r.flug,[180000,180000,42000,0,42000,138000]);A.deepEqual(r.konto,[180000,180000,42000,10000,32000,148000]);A.deepEqual(r.rest,[180000,160000,42000,10000,32000,128000]);A.equal(r.sum,-(16*3000+42000));
 A.deepEqual(r.b,[20000,30000,30000,9000,9000,0,30000].map((v,i)=>i===3?r.b[3]:i>3?r.b[i]:v));A.deepEqual(r.viel[0],0);A.deepEqual(r.klein,[5000,5000,42000,0,5000,0]);A.deepEqual(r.null,r.null.map(()=>0));
 A.deepEqual(r.aus,[0,0,42000,0,0,0]);A.deepEqual(r.plan,[0,30000,null,30000]);A.deepEqual(r.lauf,[2,5263]);A.deepEqual(r.wenig,[null,5000]);A.deepEqual(r.wahl.slice(2),[28000,0,28000,122000]);A.deepEqual([r.ohne,r.ohne2],[null,0]);
-A(r.rt&&r.tx);A.deepEqual(r.v6,[8,0,true,true,true]);A.equal(r.bad,6);
+A(r.rt&&r.tx);A.deepEqual(r.v6,[9,0,true,true,true]);A.equal(r.bad,6);
 // Bedienung
 await S(()=>{base();save();go({tab:'monat',scope:'monat',month:'2026-10'})});A(/Warst du auf Reisen/.test(await body()));await k('h-reise-neu').click();await w(50);A(/Neue Reise/.test(await body()));
 await k('reise-ok').click();await w(60);A(/Bitte ein Datum/.test(await body()));await k('reise-n').fill('Lissabon');await k('reise-von').fill('2026-11-14');await k('reise-bis').fill('2026-11-01');await k('reise-ok').click();await w(60);A(/liegt vor dem ersten/.test(await body()));
@@ -49,7 +49,7 @@ A.equal(await k(`ut-${id}-${rv}`).getAttribute('aria-checked'),'true');await k(`
 await k('ul-'+id).fill('5000');await p.keyboard.press('Tab');await w();A(/Höchstens CHF\s1'800.00/.test(await body()));await k('ul-'+id).fill('200');await p.keyboard.press('Tab');await w();A(/1'180/.test(await k('number').innerText()));
 await k('uv-'+id).fill('2026-11-20');await p.keyboard.press('Tab');await w();A.deepEqual(await S(()=>[S.trips[0].from,S.trips[0].to]),['2026-11-20','2026-12-03']);await k('uv-'+id).fill('2026-11-01');await p.keyboard.press('Tab');await w();await k('ub-'+id).fill('2026-11-14');await p.keyboard.press('Tab');await w();A.deepEqual(await S(()=>JSON.parse(localStorage.getItem(KEY)).trips.map(t=>[t.from,t.to,t.left])),[['2026-11-01','2026-11-14',20000]]);
 await k('reise-add').click();await w();await k('reise-von').fill('2026-11-10');await k('reise-bis').fill('2026-11-11');await k('reise-ok').click();await w(60);A(/Überschneidet sich mit «Lissabon»/.test(await body()));await k('reise-nein').click();
-await S(()=>go({tab:'monat',scope:'monat',month:'2026-11'}));t=await body();A(/davon CHF\s280 geschätzt/.test(t)&&/Ohne Fixkosten und Reisen/.test(t)&&/in einem anderen Monat bezahlt/.test(t),t);
+await S(()=>go({tab:'monat',scope:'monat',month:'2026-11'}));t=await body();A(/davon CHF\s420 geschätzt/.test(t)&&/Ohne Fixkosten und Reisen/.test(t)&&/in einem anderen Monat bezahlt/.test(t),t);
 await k('h-u-alltag').count();await S(()=>go({tab:'reisen'}));await k('h-u-alltag').click();await w();await k('uh-restaurant').click();await w();A.deepEqual(await S(()=>S.home),{restaurant:false});await k('uh-restaurant').click();await w();A.deepEqual(await S(()=>S.home),{});
 await k('h-u-'+id).click();await w();await k('uw-'+id).click();await w();await k('uw-'+id+'-ja').click();await w();A.deepEqual(await S(()=>[S.trips.length,S.tx.length>200]),[0,true]);
 }).then(()=>console.log('n15 OK'),e=>{console.error(e);process.exit(1)});

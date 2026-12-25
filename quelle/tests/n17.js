@@ -23,7 +23,7 @@ A.deepEqual(r.nov,[Math.round((31+31+30+31)*3000/4),4,['2026-07','2026-10',false
 A.deepEqual(r.mrz,[91800,5,['2026-07','2026-11',false]]);A.deepEqual(r.dez.slice(0,2),[91800,5]);A.equal(r.wo[0],21000);A.equal(r.wo[1],23);A.deepEqual(r.gleich[1],true);
 A.deepEqual(r.reise,[true,3000,12000]);A.equal(r.reise2,3000);
 A.deepEqual(r.leer[0],[]);A.deepEqual(r.leer[1].slice(1),[6,null]);A.equal(r.leer[2],1);A.deepEqual(r.aug,[93000,1,['2026-08','2026-08',false]]);A.equal(r.augSelbst[2],null);A.equal(r.ab,'2026-08');
-A.deepEqual(r.rt,{from:'2026-08',to:'2026-12'});A.deepEqual(r.v7,[8,undefined]);A.deepEqual(r.bad,[undefined,undefined,undefined,undefined].map(()=>r.bad[0]));A.equal(r.bad[0]??null,null);A.equal(r.std,false);
+A.deepEqual(r.rt,{from:'2026-08',to:'2026-12'});A.deepEqual(r.v7,[9,undefined]);A.deepEqual(r.bad,[undefined,undefined,undefined,undefined].map(()=>r.bad[0]));A.equal(r.bad[0]??null,null);A.equal(r.std,false);
 // Januar: Dezember zählt erst, wenn er ganz importiert ist
 await p.clock.setFixedTime(new Date('2027-01-05T12:00:00'));A.equal((await S(()=>{base();return refMonths(S)})).length,5);
 A.equal((await S(()=>{addTx(S.tx,['25','26','27','28','29','30','31'].map(x=>({d:'2026-12-'+x,t:'Migros',a:-3000})));return refMonths(S)})).length,6);

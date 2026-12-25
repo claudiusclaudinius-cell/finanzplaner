@@ -40,7 +40,7 @@ function homeReview(month, week, x, learning) {
   const r = month?.comparable ? month : week?.comparable ? week : null, top = r ? r.worse.slice(0, 3) : [], sum = top.reduce((n, z) => n + z.diff, 0);
   const entry = (z, i, title) => goCard('rb-' + z.scope, i, [line(title, chf(z.spent)), z.frame > 0 && bar(z.spent / z.frame, z.diff >= z.min, 'Anteil des Rahmens'), z.comparable && h('span', { class: z.diff >= z.min ? 'warn' : 'side' }, verdict(z))], toReview(z));
   return [h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('div', { class: 'list' }, month && entry(month, 2, showMonth(month.key)), week && entry(week, 3, weekName(week.key, true)))),
-    top.length > 0 && h('section', { 'data-k': 'besser' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, top.map((z, i) => goCard('sp-' + z.c.id, 4 + i, [line(z.c.n, h('span', { class: 'warn' }, '+' + chf(z.diff))), h('span', { class: 'side' }, why(z) || compared(z, r))], toReview(r, 'r-' + z.c.id)))),
+    top.length > 0 && h('section', { 'data-k': 'besser' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, top.map((z, i) => goCard('sp-' + z.c.id, 4 + i, [line(z.name, h('span', { class: 'warn' }, '+' + chf(z.diff))), h('span', { class: 'side' }, why(z) || compared(z, r))], toReview(r, 'r-' + z.c.id)))),
       r.scope === 'monat' && x && x.target > 0 && !learning && x.total < x.target && h('p', { class: 'side', style: 'margin-top:14px', 'data-k': 'wirkung' }, effect(sum, x)))];
 }
 /* Was das Verbesserte für das Sparziel bedeutet */
@@ -75,18 +75,19 @@ function reviewParts(r) {
       h('p', { class: 'side' }, !r.comparable ? `Trag unter ${week ? '«Monat»' : '«Budget»'} Budgets ein oder importiere frühere Monate, dann kann die App vergleichen.` : `Ohne Fixkosten${r.split ? ' und Reisen' : ''}, verglichen mit ${!r.usuals ? 'deinem Budget' : `${r.budgets ? 'deinem Budget und, wo keines steht, mit ' : ''}deinem Durchschnitt ${r.ref ? refText(r) : r.refs === 1 ? `aus de${week ? 'r Woche' : 'm Monat'} davor` : `aus den ${r.refs} ${week ? 'Wochen' : 'Monaten'} davor`}`}.`), r.ref && r.usuals && refLink('ref-link'))),
     away.length > 0 && h('section', { 'data-k': 'reisen' }, h('h2', {}, 'Reisen'), h('div', { class: 'list' }, away)),
     r.worse.length > 0 && h('section', { 'data-k': 'schlechter' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, r.worse.map((z, i) => reviewCard(z, i + 1, r)))),
-    r.better.length > 0 && h('section', { 'data-k': 'gut' }, h('h2', {}, 'Das lief gut'), h('div', { class: 'card pad in' }, pairs(r.better.map(z => [z.c.n, `${chf(-z.diff)} weniger`]))))];
+    r.better.length > 0 && h('section', { 'data-k': 'gut' }, h('h2', {}, 'Das lief gut'), h('div', { class: 'card pad in' }, pairs(r.better.map(z => [z.name, `${chf(-z.diff)} weniger`]))))];
 }
 function reviewCard(z, i, r) {
   const list = places(z.tx), over = r.worse.includes(z), text = over && why(z), days = r.scope === 'woche' ? 7 : daysIn(r.key.slice(0, 4), +r.key.slice(5));
-  return fold('r-' + z.c.id, i, [line(z.c.n, over ? h('span', { class: 'warn' }, '+' + chf(z.diff)) : chf(z.spent)), h('span', { class: 'side' }, (over ? `${chf(z.spent)}, ${compared(z, r)}` : compared(z, r)) + (z.est ? `, ${chf(z.est)} geschätzt` : '')), text && [h('br'), h('span', { class: 'side' }, text)]], () => [
+  return fold('r-' + z.c.id, i, [line(z.name, over ? h('span', { class: 'warn' }, '+' + chf(z.diff)) : chf(z.spent)), h('span', { class: 'side' }, (over ? `${chf(z.spent)}, ${compared(z, r)}` : compared(z, r)) + (z.est ? `, ${chf(z.est)} geschätzt` : '')), text && [h('br'), h('span', { class: 'side' }, text)]], () => [
     pairs([['Ausgegeben', exact(z.spent)], z.est > 0 && ['Davon geschätzt, auf Reisen', exact(z.est)], z.yard !== null && [z.set ? r.scope === 'woche' ? 'Budget für eine Woche' : 'Budget' : 'Üblich', exact(z.yard)], z.yard !== null && [z.diff > 0 ? 'Darüber' : 'Darunter', exact(Math.abs(z.diff)), over ? 'warn' : 'sum']]),
     over && r.scope === 'monat' && z.streak > 0 && h('p', {}, `Das ist der ${z.streak + 1}. Monat in Folge über dem Budget. Vielleicht ist das Budget zu knapp.`),
     list.length > 0 && [h('h3', {}, 'Wofür'), pairs(list.slice(0, 6).map(p => [p.n + (p.count > 1 ? `, ${p.count} Mal` : ''), exact(p.sum)]))],
     over && r.scope === 'monat' && z.yard * 7 / days >= 500 && z.n > 2 && h('p', { class: 'side' }, `Im Rahmen bleibst du mit rund ${chf(Math.floor(z.yard * 7 / days / 500) * 500)} pro Woche.`),
-    r.scope === 'monat' && plainBtn('r-alle-' + z.c.id, 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: z.c.id, q: '', span: 'monat' }), 'link')]);
+    r.scope === 'monat' && plainBtn('r-alle-' + z.c.id, 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: z.key, q: '', span: 'monat' }), 'link')]);
 }
+/* Alle Ausgaben der Woche nach Oberkategorie, aufgeklappt nach Unterkategorie und Händler */
 function weekRest(r) {
-  const list = r.rows.filter(z => (z.tx.length || z.est) && !r.worse.includes(z)).sort((p, q) => q.spent - p.spent);
-  return list.length > 0 && h('section', { 'data-k': 'uebrige' }, h('h2', {}, r.worse.length ? 'Übrige Ausgaben' : 'Ausgaben'), h('div', { class: 'list' }, list.map((z, i) => reviewCard(z, i + 2, r))));
+  const list = catGroups(['aus'], c => isDaily(c) && r.spentOf(c) !== 0).map(g => ({ ...g, parts: g.list.map(([c, n]) => ({ n: g.list.length > 1 ? n : c.n, a: r.spentOf(c), est: r.estOf(c), tx: r.txOf(c) })).sort((p, q) => q.a - p.a) })).filter(g => !(r.split && g.list[0][0] === travelCat(S))).map(g => ({ ...g, a: g.parts.reduce((n, z) => n + z.a, 0) })).sort((p, q) => q.a - p.a);
+  return list.length > 0 && h('section', { 'data-k': 'uebrige' }, h('h2', {}, 'Alle Ausgaben'), h('div', { class: 'list' }, list.map((g, i) => fold('wo-' + g.id, i + 2, line(g.n, chf(g.a)), () => g.parts.map(z => [g.parts.length > 1 && h('h3', { class: 'split' }, h('span', {}, z.n), h('span', { class: 'num' }, chf(z.a))), pairs([...places(z.tx).slice(0, 6).map(p => [p.n + (p.count > 1 ? `, ${p.count} Mal` : ''), exact(p.sum)]), z.est > 0 && ['Geschätzt, auf Reisen', exact(z.est)]])])))));
 }

@@ -66,5 +66,5 @@ function tripTx({ t }, info) {
 function usualCard(info, i) {
   const by = info.perDay, sum = by && [...by.values()].reduce((n, a) => n + a, 0);
   return fold('u-alltag', i, [line('Pro Tag', by ? chf(sum) : 'Noch offen'), h('span', { class: 'side' }, 'Durchschnitt zuhause')], () => [h('p', { class: 'side' }, info.byRef ? `${monthSpan(refOf(S).from, refOf(S).to)}, ohne Reisetage. Diese Kategorien zählen:` : 'Letztes halbes Jahr ohne Reisetage. Diese Kategorien zählen:'), info.byRef && refLink('ref-link'),
-    h('div', {}, homeCats(S).map(c => toggle('uh-' + c.id, by?.has(c.id) ? `${c.n}, ${exact(Math.round(by.get(c.id)))}` : c.n, isHome(S, c), v => commit('uh-st', () => { if (v === HOME.includes(c.id)) delete S.home[c.id]; else S.home[c.id] = v; })))), h('div', {}, status('uh-st'))]);
+    h('div', {}, homeCats(S).filter(c => !kidsOf(S, c).length || by?.get(c.id) > 0).sort((p, q) => rankOf(p.p ? parentOf(S, p) : p) - rankOf(q.p ? parentOf(S, q) : q)).map(c => { const n = kidsOf(S, c).length ? c.n + ' allgemein' : c.n; return toggle('uh-' + c.id, by?.has(c.id) ? `${n}, ${exact(Math.round(by.get(c.id)))}` : n, isHome(S, c), v => commit('uh-st', () => setHome(S, c, v))); })), h('div', {}, status('uh-st'))]);
 }

@@ -397,17 +397,27 @@ function checkState(o) {
 }
 let afterSave = null;                                     // Abgleich, nur in der Web-App
 let S = emptyState(), demo = false, broken = false, error = '';
+let lastRaw = null;                                       // zuletzt gelesener oder geschriebener Stand, um Änderungen aus anderen Fenstern zu erkennen
+const OPEN_KEY = 'finanzplaner-import-v1';                // geprüfter, aber noch nicht übernommener Auszug, damit er das Schliessen übersteht
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) S = checkState(JSON.parse(raw)); }
+  try { const raw = lastRaw = localStorage.getItem(KEY); if (raw) S = checkState(JSON.parse(raw)); }
   catch { broken = true; error = 'Die gespeicherten Daten konnten nicht gelesen werden. Es wird nichts überschrieben. Lade unter «Einstellungen» eine Sicherung.'; }
   jump();
 }
+/* Ein eingefrorenes Fenster verpasst, was ein anderes gespeichert hat. Ohne das würde es mit seinem alten Stand neue Buchungen überschreiben. */
+function refresh() {
+  if (demo || broken) return false;
+  try { const raw = localStorage.getItem(KEY); if (raw === lastRaw) return false; S = raw ? checkState(JSON.parse(raw)) : emptyState(); lastRaw = raw; return true; }
+  catch { return false; }
+}
+function keepOpen(pre) { try { if (pre) localStorage.setItem(OPEN_KEY, JSON.stringify(pre)); else localStorage.removeItem(OPEN_KEY); } catch { /* zu gross zum Merken, dann bleibt er nur bis zum Schliessen */ } }
+function readOpen() { try { const p = JSON.parse(localStorage.getItem(OPEN_KEY)); return p && typeof p.name === 'string' && (p.camt || p.csv) ? p : null; } catch { return null; } }
 function jump() {
   const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');
   ui.month = last ? last.slice(0, 7) : thisMonth();
 }
 function save() {
   if (demo || broken) return demo;
-  try { localStorage.setItem(KEY, JSON.stringify(S)); error = ''; afterSave?.(); return true; }
+  try { const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); if (localStorage.getItem(KEY) !== raw) throw new Error(); lastRaw = raw; error = ''; afterSave?.(); return true; }
   catch { error = 'Achtung: Der Browser konnte die letzte Änderung nicht speichern. Bitte jetzt unter «Einstellungen» eine Sicherung speichern.'; return false; }
 }

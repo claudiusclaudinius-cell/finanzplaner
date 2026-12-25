@@ -90,7 +90,7 @@ const readRemote = text => {
   return flatten(checkState(o));
 };
 function takeState(m) {
-  S = checkState(unflatten(m)); localStorage.setItem(KEY, JSON.stringify(S));
+  S = checkState(unflatten(m)); const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); lastRaw = raw;
   if (ui.ask && !S.tx.some(t => t.id === ui.ask.id)) ui.ask = null;
 }
 /* Holen, zusammenführen, hochladen. Der Server nimmt nur an, was auf seinem neusten Stand aufbaut, sonst beginnt die Runde neu. */
@@ -98,15 +98,16 @@ async function syncRound() {
   let c = syncCfg(); if (!c) return;
   const k = await keysOf(c.pw);
   for (let i = 0; i < 6; i++) {
+    if (refresh()) { c = syncCfg(); if (!c) return; render(); }
     const r = await rpc('get', { p_id: k.id, p_token: k.token, p_since: c.version });
     if (!r) { setCfg(null); throw new Error('Die Daten auf dem Server wurden gelöscht. Der Abgleich ist beendet, auf diesem Gerät ist alles noch da.'); }
     if (r.data) {
       const theirs = readRemote(await unseal(k, r.data));
       while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
-      if (!(c = syncCfg())) return;
+      refresh(); if (!(c = syncCfg())) return;
       takeState(merge(c.base, flatten(S), theirs)); c = { ...c, base: marks(theirs), version: r.version }; setCfg(c); render();
     }
-    const now = flatten(S);
+    refresh(); const now = flatten(S);
     if (same(now, c.base)) { setCfg({ ...c, at: Date.now() }); return; }
     const p = await rpc('put', { p_id: k.id, p_token: k.token, p_base: c.version, p_data: await seal(k, JSON.stringify(unflatten(now))) });
     if (!syncCfg()) return;

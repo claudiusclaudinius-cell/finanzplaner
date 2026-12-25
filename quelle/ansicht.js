@@ -76,7 +76,8 @@ async function run(k, fn) {
   try { const text = await fn(async p => { if (ui.busy) ui.busy.p = p; render(); await tick(); }); ui.busy = null; if (text) ok(k, text); render(); }
   catch (e) { ui.busy = null; fail(e, k); }
 }
-window.addEventListener('storage', e => { if (e.key !== KEY || demo) return; try { S = e.newValue ? checkState(JSON.parse(e.newValue)) : emptyState(); render(); } catch { load(); render(); } });
+window.addEventListener('storage', e => { if (e.key !== KEY || demo) return; try { S = e.newValue ? checkState(JSON.parse(e.newValue)) : emptyState(); lastRaw = e.newValue; render(); } catch { load(); render(); } });
+for (const [on, ev] of [[document, 'visibilitychange'], [window, 'pageshow'], [window, 'focus']]) on.addEventListener(ev, () => { if (document.visibilityState === 'visible' && !ui.busy && refresh()) render(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (ui.menu || ui.pop)) { const k = ui.menu ? 'menu' : ui.pop; settle({ menu: false, pop: '' }); $k(k)?.focus(); } });
 document.addEventListener('click', e => { if (ui.pop && !e.target.closest('.pop')) settle({ pop: '' }); });
 
@@ -162,8 +163,9 @@ function render() {
       h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, v.number), v.sub && h('p', { 'data-k': 'sub' }, v.sub))),
     h('main', { inert: off, tabindex: '-1', class: ui.opening ? 'opening' : '' }, h('div', { class: 'wrap' },
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
-      demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert.'), plainBtn('demo-aus', 'Beispiel beenden', () => { demo = false; S = emptyState(); load(); go({ tab: 'monat' }); }))),
+      demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'monat' }); }))),
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
+      !ui.pre && ui.later && !demo && h('div', { class: 'card pad', 'data-k': 'spaeter', style: 'margin-bottom:24px' }, h('p', {}, `Dein Auszug «${ui.later.name}» ist noch nicht gespeichert.`), h('div', { class: 'row' }, plainBtn('spaeter-ja', 'Prüfen und speichern', () => go({ pre: ui.later }), 'btn main'), plainBtn('spaeter-nein', 'Verwerfen', () => { dropOpen(); render(); }))),
       v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
     h('div', { class: 'shade' + (ui.menu ? ' open' : ''), onclick: () => settle({ menu: false }) }),
     h('div', { class: 'layer', 'data-k': 'layer' }, h('nav', { class: 'drawer' + (ui.menu ? ' open' : ''), 'aria-label': 'Hauptmenü', inert: !ui.menu }, h('div', { class: 'bar' }, h('h2', {}, 'Finanzplaner'), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü schliessen', 'data-k': 'menu-zu', onclick: () => { settle({ menu: false }); $k('menu').focus(); } }, icon('close'))),
@@ -172,9 +174,12 @@ function render() {
 }
 
 /* ---------- Start und Import ---------- */
+function endDemo() { demo = false; S = emptyState(); load(); }
+function dropOpen() { ui.later = null; keepOpen(null); }
 function viewStart() {
   return { key: 'start', label: 'Willkommen', number: 'Dein Geld im Blick', word: true, sub: 'Alles bleibt auf diesem Gerät.', body: [
     h('section', {}, h('h2', {}, 'Mit deinem Kontoauszug beginnen'), h('p', {}, 'Importiere die Datei aus dem E-Banking als XML (ISO) oder Excel CSV. Sie wird nur auf diesem Gerät gelesen und nirgends hingeschickt.'),
+      typeof syncCfg === 'function' && !demo && h('p', { class: 'side' }, 'Schon auf einem anderen Gerät oder in einem anderen Browser importiert? Jeder speichert für sich, auch die App auf dem Home-Bildschirm und Safari. Richte dort unter «Einstellungen» den Abgleich ein und verbinde dann dieses Gerät.'),
       h('div', { class: 'row' }, importButton(true), !demo && !broken && plainBtn('demo-an', 'Beispiel ansehen', startDemo))),
     h('section', {}, h('h2', {}, 'So kommst du bei Raiffeisen zur Datei'), h('p', {}, 'Im E-Banking am Computer: Zahlungen, dann Datentransfer, dann «Download Kontodaten». Konto und Zeitraum wählen, als Format «XML (ISO)» in der Version 2019 nehmen und herunterladen. «Excel CSV» geht auch.')),
     h('section', { class: 'list' }, goCard('zu-plan', 0, h('span', { class: 'name' }, 'Ohne Auszug direkt planen'), { tab: 'planung' }), goCard('zu-sich', 1, h('span', { class: 'name' }, typeof syncCfg === 'function' ? 'Mit anderem Gerät verbinden oder Sicherung laden' : 'Sicherung laden'), { tab: 'einstellungen' }))] };
@@ -183,19 +188,38 @@ async function startImport(file, step) {
   if (/\.zip$/i.test(file.name)) throw new Fail('import', 'Bitte die ZIP-Datei zuerst per Doppelklick entpacken und die XML-Datei daraus wählen.');
   if (/\.(pdf|xlsx?)$/i.test(file.name)) throw new Fail('import', 'Dieses Format geht nicht. Bitte im E-Banking «XML (ISO)» oder «Excel CSV» herunterladen.');
   const buf = await file.arrayBuffer(); await step(0.5);
+  if (demo) endDemo(); else refresh();                    // im Beispiel würde sonst nichts gespeichert
   const text = decode(buf);
   if (text.includes('\0')) throw new Fail('import', 'Diese Datei ist kein Kontoauszug. Bitte «XML (ISO)» oder «Excel CSV» wählen.');
   const pre = /^\ufeff?\s*</.test(text) ? { name: file.name, camt: readCamt(text) } : { name: file.name, csv: openCsv(text) };
   await step(1);
+  /* Alles eindeutig: gleich speichern. Sonst zuerst zeigen, was unklar ist. */
+  const r = readPre(pre);
+  if (!broken && r.fresh.length && !r.res.bad.length && !r.similar && r.res.balance !== false) return takeImport(pre, r);
+  if (r.fresh.length || !r.ready) { ui.later = pre; keepOpen(pre); } else dropOpen();
   go({ pre });
 }
-function viewPreview() {
-  const p = ui.pre, c = p.csv, ready = !c || (c.map.date >= 0 && c.map.text >= 0 && (c.map.amount >= 0 || (c.map.debit >= 0 && c.map.credit >= 0)));
+function readPre(p) {
+  const c = p.csv, ready = !c || (c.map.date >= 0 && c.map.text >= 0 && (c.map.amount >= 0 || (c.map.debit >= 0 && c.map.credit >= 0)));
   const res = p.camt || (ready ? readCsv(c) : { tx: [], bad: [], zero: 0 });
-  const { fresh, known, similar } = onlyNew(S.tx, res.tx), dates = res.tx.map(t => t.d).sort();
+  return { c, ready, res, ...onlyNew(S.tx, res.tx), dates: res.tx.map(t => t.d).sort() };
+}
+/* Buchungen speichern. Erst wenn sie sicher im Speicher liegen, meldet die App Erfolg. */
+function takeImport(p, { res, fresh, known, dates }) {
+  const id = uid(), before = S.tx.length, sum = f => exact(res.tx.reduce((s, t) => s + f(t.a), 0));
+  addTx(S.tx, fresh.map(t => ({ ...t, i: id })));
+  S.imports.push({ id, n: p.name, at: today() });
+  if (!save()) { S.tx.length = before; S.imports.pop(); throw new Error('Der Browser konnte den Auszug nicht speichern. Er ist nicht übernommen.'); }
+  navigator.storage?.persist?.().catch(() => {});
+  dropOpen(); jump();
+  go({ tab: 'monat', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known ? `, ${known} waren schon da` : ''}. Der Auszug reicht vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, mit Eingängen von ${sum(a => Math.max(a, 0))} und Ausgängen von ${sum(a => Math.max(-a, 0))}.${res.balance ? ' Der Schlusssaldo stimmt.' : ''}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''} Rückgängig machen kannst du den Import unter «Einstellungen».` });
+  return null;
+}
+function viewPreview() {
+  const p = ui.pre, { c, ready, res, fresh, known, similar, dates } = readPre(p);
   const names = c && [[-1, 'keine'], ...c.rows[c.head].map((n, i) => [i, tidy(n) || 'Spalte ' + (i + 1)])];
-  const col = (k, label) => h('label', { class: 'field' }, h('span', {}, label), h('span', { class: 'pick' }, h('select', { 'data-k': 'col-' + k, value: String(c.map[k]), onchange: e => { c.map[k] = +e.target.value; settle({}); } }, names.map(([v, n]) => h('option', { value: String(v) }, n))), icon('down')));
-  return { key: 'pre', label: p.name, number: String(fresh.length), sub: fresh.length === 1 ? 'neue Buchung' : 'neue Buchungen', body: [
+  const col = (k, label) => h('label', { class: 'field' }, h('span', {}, label), h('span', { class: 'pick' }, h('select', { 'data-k': 'col-' + k, value: String(c.map[k]), onchange: e => { c.map[k] = +e.target.value; keepOpen(ui.pre); settle({}); } }, names.map(([v, n]) => h('option', { value: String(v) }, n))), icon('down')));
+  return { key: 'pre', label: p.name, number: String(fresh.length), sub: (fresh.length === 1 ? 'neue Buchung' : 'neue Buchungen') + (fresh.length ? ', noch nicht gespeichert' : ''), body: [
     h('section', {},
       dates.length > 0 && [h('p', {}, `${showDate(dates[0])} bis ${showDate(dates.at(-1))}. Vergleiche die Summen kurz mit deinem Auszug.`),
         h('div', { class: 'card pad in' }, pairs([['Buchungen in der Datei', String(res.tx.length)], ['Eingänge', exact(res.tx.reduce((s, t) => s + Math.max(t.a, 0), 0))], ['Ausgänge', exact(res.tx.reduce((s, t) => s - Math.min(t.a, 0), 0))],
@@ -203,14 +227,7 @@ function viewPreview() {
       res.balance === true && h('p', { style: 'margin-top:14px' }, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben genau den Schlusssaldo.'),
       res.balance === false && h('p', { class: 'warn', style: 'margin-top:14px' }, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben nicht den Schlusssaldo. Es könnten Buchungen fehlen.'),
       similar > 0 && h('p', { class: 'warn', style: 'margin-top:14px' }, `Gleiches Datum und gleicher Betrag wie eine vorhandene Buchung, aber anderer Text: ${similar}. Das passiert, wenn derselbe Zeitraum einmal als CSV und einmal als XML importiert wird. Brich in dem Fall ab, sonst zählen sie doppelt.`),
-      h('div', { class: 'row' }, action('take', fresh.length ? `${many(fresh.length, 'Buchung', 'Buchungen')} übernehmen` : 'Nichts Neues zu übernehmen', async step => {
-        const id = uid();
-        addTx(S.tx, fresh.map(t => ({ ...t, i: id })));
-        S.imports.push({ id, n: p.name, at: new Date().toISOString().slice(0, 10) });
-        await step(0.6);
-        const saved = save(); jump(); go({ tab: 'monat' });
-        if (saved) ok('import', `${many(fresh.length, 'Buchung', 'Buchungen')} übernommen`);
-      }, true, !fresh.length || broken), plainBtn('pre-aus', 'Abbrechen', () => go({})))),
+      h('div', { class: 'row' }, action('take', fresh.length ? `${many(fresh.length, 'Buchung', 'Buchungen')} speichern` : 'Nichts Neues zu speichern', async () => takeImport(p, readPre(p)), true, !fresh.length || broken), plainBtn('pre-aus', 'Abbrechen', () => { dropOpen(); go({}); }))),
     res.bad.length > 0 && h('section', {}, h('h2', {}, 'Nicht lesbare Zeilen'), h('p', { class: 'fail' }, `Diese Zeilen fehlen im Import: ${res.bad.length}`), h('div', { class: 'list' }, res.bad.slice(0, 10).map(b => h('div', { class: 'card pad any side' }, `Zeile ${b.line}: ${b.cells}`)))),
     c && h('section', {}, h('h2', {}, 'Spalten'), h('p', {}, ready ? 'So hat die App die Datei gelesen. Falls etwas nicht stimmt, ändere es hier.' : 'Die Spalten wurden nicht automatisch erkannt. Bitte ordne sie zu.'),
       h('div', { class: 'fields' }, col('date', 'Datum'), col('text', 'Text'), col('amount', 'Betrag'), c.map.amount < 0 && [col('debit', 'Belastung'), col('credit', 'Gutschrift')])),
@@ -439,6 +456,7 @@ function viewSettings() {
     !demo && h('section', {}, h('h2', {}, 'Alles löschen'), sure('weg', 'Alle Daten auf diesem Gerät löschen', typeof syncCfg === 'function' && syncCfg() ? 'Alles auf diesem Gerät löschen und den Abgleich hier beenden? Auf den anderen Geräten und verschlüsselt auf dem Server bleiben die Daten.' : 'Alle Buchungen, Budgets, Planungen und Regeln endgültig löschen? Das geht nur mit einer Sicherung wieder zurück.', 'Endgültig löschen', () => {
       try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
       if (typeof setCfg === 'function') setCfg(null);
+      dropOpen(); lastRaw = null;
       S = emptyState(); broken = false; error = ''; jump(); go({ tab: 'monat' });
     }))] };
 }
@@ -473,6 +491,7 @@ function startDemo() {
 }
 
 load();
-go({});
+ui.later = readOpen();
+go({ pre: ui.later });
 navigator.storage?.persist?.().catch(() => {});       // Browser bitten, die Daten nicht von selbst zu löschen
 /*INSTALLIERT*/

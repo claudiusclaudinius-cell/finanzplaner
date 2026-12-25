@@ -1,11 +1,11 @@
 require('./lib')({reducedMotion:'reduce'},async T=>{const {p,A,k,w,body,S,file,nav}=T;
 // Import
-await file('import','odd.csv');let t=await body();A(/nicht automatisch erkannt/.test(t));for(const [c,v] of [['date','0'],['text','1'],['amount','2']]){await k('col-'+c).selectOption(v);await w(30)}A(/1 Buchung übernehmen/.test(await body()));await k('pre-aus').click();
-await file('import','old.csv');t=await body();A(/02.11.2026 bis 25.11.2026/.test(t)&&/CHF\s5'400.00/.test(t)&&/CHF\s94.90/.test(t)&&/4 Buchungen übernehmen/.test(t));await k('take').click();await w();A(/4 Buchungen übernommen/.test(await body()));
+await file('import','odd.csv');let t=await body();A(/nicht automatisch erkannt/.test(t));for(const [c,v] of [['date','0'],['text','1'],['amount','2']]){await k('col-'+c).selectOption(v);await w(30)}A(/1 Buchung speichern/.test(await body()));await k('pre-aus').click();
+await file('import','old.csv');t=await body();A(/02.11.2026 bis 25.11.2026/.test(t)&&/CHF\s5'400.00/.test(t)&&/CHF\s94.90/.test(t)&&/4 neue Buchungen/.test(t),t);await w();A(/Gespeichert: 4/.test(await body()));
 await file('import','old.csv');A(/Nichts Neues/.test(await body()));A(await k('take').isDisabled());await k('pre-aus').click();
 await file('import','new.csv');t=await body();A(/Müller/.test(t)&&/Nicht lesbare/.test(t)&&/1'550.80/.test(t));await k('take').click();await w();A.equal(await p.locator('#app img').count(),0);
 await file('import','abad.xml');A(/ergeben nicht den/.test(await body()));await k('pre-aus').click();
-await file('import','a2009.xml');A(/ergeben genau/.test(await body()));await k('take').click();await w();A.equal(await S(()=>S.tx.length),9);
+await file('import','a2009.xml');A(/Der Schlusssaldo stimmt/.test(await body()));await w();A.equal(await S(()=>S.tx.length),9);
 await file('import','s0.png');A(/kein Kontoauszug/.test(await body()));
 // falsches Format: Fehler neben dem Knopf
 require('fs').writeFileSync('x.zip','a');await file('import','x.zip');A(/ZIP-Datei zuerst/.test(await k('st-import').innerText()));

@@ -17,7 +17,7 @@ function viewExamStart() {
   const y = latestPlan(S);
   return { key: 'pruefung-neu', label: 'Dein Ziel', number: 'Anwaltsprüfung', word: true, sub: 'Ausrechnen, was du brauchst, und Monat für Monat darauf sparen.', body: h('section', {}, h('h2', {}, 'Sparplan erstellen'),
     h('p', {}, `Du trägst ein, was die Lernzeit kostet und wann sie beginnt. Die App rechnet aus, wie viel du pro Monat zurücklegen musst, und zeigt dir danach, ob du auf Kurs bist.${y ? ` Die Lebenskosten übernimmt sie als Vorschlag aus deiner Planung ${y}.` : ''}`),
-    h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async () => { S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Die Termine sind nur Annahmen, passe sie zuerst an. Trag danach die Kosten ein und wechsle zu «Sparplan».' }); }, true, broken))) };
+    h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async step => { await step(1); S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Die Termine sind nur Annahmen, passe sie zuerst an. Trag danach die Kosten ein und wechsle zu «Sparplan».' }); }, true, broken))) };
 }
 
 /* Teil 1: Wo stehe ich, was ist diesen Monat zu tun? */
@@ -45,7 +45,7 @@ function examNow(e, x) {
     !learning && h('section', { 'data-k': 'platz' }, h('h2', {}, 'Passt das in dein Budget?'),
       room ? [h('p', { class: e.rate > room.per ? 'warn' : '' }, `Nach deiner Planung ${room.y} bleiben von ${MONTHS[room.a - 1]} bis ${MONTHS[room.b - 1]} im Schnitt ${chf(room.per)} pro Monat übrig${S.plans[room.y].tax.a ? ', nach der Steuerrückstellung' : ''}.${e.rate > room.per ? ` Für deine Sparrate fehlen ${chf(e.rate - room.per)}.` : e.rate ? ` Nach dem Sparen sind es noch ${chf(room.per - e.rate)}.` : ''}`),
         e.rate > 0 && (linked.length && linked.length === years.length ? h('p', { class: 'side' }, `Die Sparrate steht in deiner Planung ${linked.join(' und ')} und folgt jeder Änderung hier.`)
-          : h('div', { class: 'row' }, action('in-plan', `In die Planung ${years.join(' und ')} übernehmen`, async () => { linkPlan(S, true); return save() ? 'Übernommen' : null; })))]
+          : h('div', { class: 'row' }, action('in-plan', `In die Planung ${years.join(' und ')} übernehmen`, async step => { await step(1); linkPlan(S, true); return save() ? 'Übernommen' : null; })))]
       : h('div', { class: 'list' }, goCard('ex-planung', 3, [h('span', { class: 'name' }, `Lohn und Kosten ${ry} planen`), h('br'), h('span', { class: 'side' }, 'Danach siehst du hier, ob die Sparrate aufgeht')], { tab: 'planung', year: ry }))),
     !learning && h('section', { 'data-k': 'tipp' }, h('h2', {}, 'So läuft es von selbst'), h('p', {}, 'Richte im E-Banking einen Dauerauftrag auf ein eigenes Sparkonto ein, am besten kurz nach dem Lohn, mit der Mitteilung «Sparen Anwaltsprüfung». Importierst du deinen Kontoauszug, erkennt die App die Überweisung daran und führt deinen Stand nach.')),
     h('section', { 'data-k': 'ex-weg' }, sure('pruefung-weg', 'Sparplan löschen', 'Bedarf, Termine und von Hand eingetragene Beträge löschen? Deine Buchungen bleiben erhalten.', 'Löschen', () => { delete S.exam; linkPlan(S); save(); go({}); }))];

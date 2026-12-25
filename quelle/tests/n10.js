@@ -9,7 +9,7 @@ Promise.all(Object.entries(cases).map(async([n,[f,num]])=>{const dir='/tmp/prof-
 if(n==='beispiel'){await p.locator('[data-k=demo-an]').click();await p.waitForTimeout(300)}
 await imp(p,f);
 if(n==='unklar'){A.deepEqual(await st(p),[0,0,false,true]);A(/noch nicht gespeichert/.test(await p.innerText('#app')));await x.close();[x,p]=await open(dir);A.equal((await st(p))[3],true,'Vorschau nach Schliessen');
- await p.evaluate(()=>go({tab:'planung'}));await p.locator('[data-k=spaeter-ja]').click();await p.waitForTimeout(100);await p.locator('[data-k=take]').click();await p.waitForTimeout(300);A.equal(await p.evaluate(()=>localStorage.getItem(OPEN_KEY)),null)}
+ await p.evaluate(()=>go({tab:'planung'}));await p.locator('[data-k=spaeter-ja]').click();await p.waitForTimeout(100);await p.locator('[data-k=take]').click();await p.waitForTimeout(900);A.equal(await p.evaluate(()=>localStorage.getItem(OPEN_KEY)),null)}
 const a=await st(p);A(a[0]>0&&a[0]===a[1]&&!a[2]&&!a[3],n+a);if(num)A.equal(a[0],num,n);A(/Gespeichert: /.test(await p.innerText('#app')),n);await x.close();
 let q;[x,q]=await open(dir,n==='handy');const b=await st(q);A.deepEqual(b,a,n+' nach dem Schliessen');A(!/Willkommen/.test(await q.innerText('#app')));
 await imp(q,f);if(n!=='unklar')A(/Nichts Neues/.test(await q.innerText('#app')),n);A.equal((await st(q))[0],a[0]);

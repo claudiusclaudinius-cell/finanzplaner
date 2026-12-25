@@ -29,14 +29,14 @@ A.equal(r.bad,2);A(r.rt&&r.fl);A.deepEqual(r.leben,[['leben-wohnen',150000],['le
 A.deepEqual(r.job,[[[240000,12,3],[310000,1,4]],[[310000,1,3],[258333,12,12]],[[240000,12,12]]]);A.deepEqual(r.alt,[true,true,true,1]);A.deepEqual(r.neu,['2027-03','2028-03',false]);
 // Bedienung
 const fill=async(key,v)=>{await k(key).fill(v);await p.keyboard.press('Tab');await w()};
-await S(()=>go({tab:'planung',year:'2027'}));await k('w-vorlage').click();await w();await k('job-net').fill('6200');await k('job-day').selectOption('31');await k('job-from').selectOption('4');await k('job-ok').click();await w();A(/April hat nur 30 Tage/.test(await body()));
-await k('job-day').selectOption('8');await k('job-from').selectOption('3');await k('job-ok').click();await w();A(/Lohn netto, ab 8. März/.test(await body()));A.deepEqual(await S(()=>[S.plans[2027].tax.m,...S.plans[2027].items.filter(i=>i.a).map(i=>i.a)]),[3,480000,620000]);
-await nav('pruefung');A(/Sparplan erstellen/.test(await body()));await k('pruefung-neu').click();await w();A(/nur Annahmen/.test(await body()));
+await S(()=>go({tab:'planung',year:'2027'}));await k('w-vorlage').click();await w(700);await k('job-net').fill('6200');await k('job-day').selectOption('31');await k('job-from').selectOption('4');await k('job-ok').click();await w(700);A(/April hat nur 30 Tage/.test(await body()));
+await k('job-day').selectOption('8');await k('job-from').selectOption('3');await k('job-ok').click();await w(700);A(/Lohn netto, ab 8. März/.test(await body()));A.deepEqual(await S(()=>[S.plans[2027].tax.m,...S.plans[2027].items.filter(i=>i.a).map(i=>i.a)]),[3,480000,620000]);
+await nav('pruefung');A(/Sparplan erstellen/.test(await body()));await k('pruefung-neu').click();await w(700);A(/nur Annahmen/.test(await body()));
 await k('ex-learn').selectOption('2028-09');await w();A.deepEqual(await S(()=>[S.exam.exam,S.exam.back]),['2028-12','2029-02']);await k('ex-back').selectOption('2028-10');await w();A(/liegt vor der Prüfung/.test(await body()));A.equal(await k('ex-back').inputValue(),'2029-02');
 await k('ex-pensum-50').click();await w();A.equal(await S(()=>S.exam.pay),310000);await k('ex-pensum-0').click();await w();A.equal(await S(()=>S.exam.pay),0);
 await k('h-ei-leben-wohnen').click();await w();await fill('ea-leben-wohnen','2000');await k('h-ei-kurs').click();await w();await fill('ea-kurs','2500');A(/12'500/.test(await k('number').innerText()));
 await k('eadd-0').click();await w();A(/^en-/.test(await S(()=>document.activeElement.dataset.k)));
-await k('exam-stand').click();await w();A(/Nötige Sparrate/.test(await body()));await k('rate-neu').click();await w();A(/Auf Kurs/.test(await body()));await k('in-plan').click();await w();A(/folgt jeder Änderung/.test(await body()));
+await k('exam-stand').click();await w();A(/Nötige Sparrate/.test(await body()));await k('rate-neu').click();await w();A(/Auf Kurs/.test(await body()));await k('in-plan').click();await w(700);A(/folgt jeder Änderung/.test(await body()));
 await k('h-ex-rate').click();await w();await fill('ex-rate-in','500');A(/Noch nicht auf Kurs/.test(await body()));A.equal(await S(()=>S.plans[2027].items.find(i=>i.id==='pruefung').a),50000);
 await k('h-ex-start').click();await w();await k('ex-from').selectOption(await S(()=>thisMonth()));await w();await k('exam-monate').click();await w();A(/Bisher/.test(await body()));
 await S(()=>go({exam:'stand'}));const m=await S(()=>thisMonth());await k('h-em-'+m).click();await w();await k('eg-'+m).click();await w();A.equal(await S(()=>examStatus(S).total),50000);A.equal(await S(()=>JSON.parse(localStorage.getItem(KEY)).exam.log[thisMonth()]),50000);

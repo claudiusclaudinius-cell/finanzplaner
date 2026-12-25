@@ -1,6 +1,7 @@
 /* ---------- Ansichten «Start» und «Rückblick» ---------- */
 const shortDay = (d, year) => `${+d.slice(8)}. ${MONTHS[+d.slice(5, 7) - 1]}${year ? ' ' + d.slice(0, 4) : ''}`;
-const weekName = (k, short) => { const e = addDays(k, 6), mon = d => { const n = MONTHS[+d.slice(5, 7) - 1]; return short && n.length > 4 ? n.slice(0, 3) + '.' : n; }; return `${+k.slice(8)}. ${k.slice(5, 7) === e.slice(5, 7) ? '' : mon(k) + ' '}bis ${+e.slice(8)}. ${mon(e)}`; };
+const spanText = (k, e, short) => { const mon = d => { const n = MONTHS[+d.slice(5, 7) - 1]; return short && n.length > 4 ? n.slice(0, 3) + '.' : n; }; return `${+k.slice(8)}. ${k.slice(0, 7) === e.slice(0, 7) ? '' : mon(k) + ' '}bis ${+e.slice(8)}. ${mon(e)}`; };
+const weekName = (k, short) => spanText(k, addDays(k, 6), short);
 const spanName = r => r.scope === 'woche' ? weekName(r.key) : showMonth(r.key);
 /* Die App kennt nur, was importiert ist. Deshalb steht überall dabei, bis wann. */
 function dataAge() {
@@ -57,7 +58,7 @@ const compared = (z, r) => z.yard === null ? 'Noch kein Vergleich' : z.set ? `${
 function viewReview() {
   const week = ui.scope === 'woche', r = review(S, ui.scope, week ? ui.week : ui.month), age = dataAge();
   const base = { top: segments('scope', ui.scope, [['woche', 'Woche'], ['monat', 'Monat']], v => go({ scope: v })), foot: age?.text };
-  if (week) return { key: 'woche', ...base, period: [weekName(ui.week, true), n => settle({ week: addDays(ui.week, 7 * n), sure: '', open: '' })], label: 'Im Alltag ausgegeben', number: chf(r.spent), sub: [r.comparable && [!r.usuals ? 'Wochenbudget' : !r.budgets ? 'Üblich' : 'Rahmen', chf(r.frame)], r.fixed > 0 && ['Fixkosten', chf(r.fixed)]],
+  if (week) return { key: 'woche', ...base, period: [weekName(ui.week, true), n => settle({ week: addDays(ui.week, 7 * n), sure: '', open: '' })], label: 'Im Alltag ausgegeben', number: chf(r.spent), sub: [r.comparable && [!r.usuals ? 'Wochenbudget' : !r.budgets ? 'Üblich' : 'Rahmen', chf(r.frame)], r.fixed > 0 && ['Fixkosten', chf(r.fixed)], r.away > 0 && ['Reisen', chf(r.away)]],
     body: split([reviewParts(r)], [weekRest(r)]) || [reviewParts(r), weekRest(r)] };
   const { x, open, budget, rest } = monthParts(), exam = examMonthCard();
   return { key: 'monat', ...base, period: [showMonth(ui.month), n => settle({ month: shiftMonth(ui.month, n), sure: '', open: '' })], label: 'Ausgegeben', number: chf(x.out), sub: [['Einnahmen', chf(x.inn)], x.inv && (x.inv > 0 ? ['Zurückgelegt', chf(x.inv)] : ['Bezogen', chf(-x.inv)]), ['Übrig', chf(x.rest)]],
@@ -67,22 +68,24 @@ function reviewParts(r) {
   const week = r.scope === 'woche', name = week ? 'Woche' : 'Monat', running = !r.done && r.till < r.b;
   if (!r.n) return h('section', { 'data-k': 'urteil' }, h('p', {}, r.a > r.till ? `Für diese${week ? '' : 'n'} ${name} ist noch nichts importiert.` : `In diese${week ? 'r' : 'm'} ${name} gibt es keine Buchungen.`));
   const title = running && r.comparable && r.diff < r.min ? `Bisher ${chf(r.spent)} von ${chf(r.frame)}` : verdict(r);
+  const away = [...r.trips.map((x, i) => goCard('reise-' + x.t.id, i, tripHead(x), { tab: 'reisen', open: 'u-' + x.t.id })), !r.trips.length && r.loose >= 20000 && goCard('reise-neu', 0, [line('Warst du auf Reisen?', chf(r.loose)), h('span', { class: 'side' }, 'Mehrkosten berechnen')], { tab: 'reisen', newTrip: true })].filter(Boolean);
   return [h('section', { 'data-k': 'urteil' }, h('h2', {}, running ? 'Wie läuft es?' : 'Wie lief es?'), h('div', { class: 'card pad in' }, h('h3', { class: r.comparable && r.diff >= r.min ? 'warn' : '' }, title), r.frame > 0 && bar(r.spent / r.frame, r.diff >= r.min, 'Anteil des Rahmens'),
       running && h('p', { class: 'side' }, `Noch nicht vollständig, importiert bis ${shortDay(r.till)}.`),
-      h('p', { class: 'side' }, !r.comparable ? `Trag unter ${week ? '«Monat»' : '«Budget»'} Budgets ein oder importiere frühere Monate, dann kann die App vergleichen.` : `Ohne Fixkosten, verglichen mit ${!r.usuals ? 'deinem Budget' : `${r.budgets ? 'deinem Budget und, wo keines steht, mit ' : ''}deinem Durchschnitt aus ${r.refs === 1 ? `de${week ? 'r Woche' : 'm Monat'} davor` : `den ${r.refs} ${week ? 'Wochen' : 'Monaten'} davor`}`}.`))),
+      h('p', { class: 'side' }, !r.comparable ? `Trag unter ${week ? '«Monat»' : '«Budget»'} Budgets ein oder importiere frühere Monate, dann kann die App vergleichen.` : `Ohne Fixkosten${r.split ? ' und Reisen' : ''}, verglichen mit ${!r.usuals ? 'deinem Budget' : `${r.budgets ? 'deinem Budget und, wo keines steht, mit ' : ''}deinem Durchschnitt aus ${r.refs === 1 ? `de${week ? 'r Woche' : 'm Monat'} davor` : `den ${r.refs} ${week ? 'Wochen' : 'Monaten'} davor`}`}.`))),
+    away.length > 0 && h('section', { 'data-k': 'reisen' }, h('h2', {}, 'Reisen'), h('div', { class: 'list' }, away)),
     r.worse.length > 0 && h('section', { 'data-k': 'schlechter' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, r.worse.map((z, i) => reviewCard(z, i + 1, r)))),
     r.better.length > 0 && h('section', { 'data-k': 'gut' }, h('h2', {}, 'Das lief gut'), h('div', { class: 'card pad in' }, pairs(r.better.map(z => [z.c.n, `${chf(-z.diff)} weniger`]))))];
 }
 function reviewCard(z, i, r) {
   const list = places(z.tx), over = r.worse.includes(z), text = over && why(z), days = r.scope === 'woche' ? 7 : daysIn(r.key.slice(0, 4), +r.key.slice(5));
-  return fold('r-' + z.c.id, i, [line(z.c.n, over ? h('span', { class: 'warn' }, '+' + chf(z.diff)) : chf(z.spent)), h('span', { class: 'side' }, over ? `${chf(z.spent)}, ${compared(z, r)}` : compared(z, r)), text && [h('br'), h('span', { class: 'side' }, text)]], () => [
-    pairs([['Ausgegeben', exact(z.spent)], z.yard !== null && [z.set ? r.scope === 'woche' ? 'Budget für eine Woche' : 'Budget' : 'Üblich', exact(z.yard)], z.yard !== null && [z.diff > 0 ? 'Darüber' : 'Darunter', exact(Math.abs(z.diff)), over ? 'warn' : 'sum']]),
+  return fold('r-' + z.c.id, i, [line(z.c.n, over ? h('span', { class: 'warn' }, '+' + chf(z.diff)) : chf(z.spent)), h('span', { class: 'side' }, (over ? `${chf(z.spent)}, ${compared(z, r)}` : compared(z, r)) + (z.est ? `, davon ${chf(z.est)} geschätzt` : '')), text && [h('br'), h('span', { class: 'side' }, text)]], () => [
+    pairs([['Ausgegeben', exact(z.spent)], z.est > 0 && ['Davon geschätzt, auf Reisen', exact(z.est)], z.yard !== null && [z.set ? r.scope === 'woche' ? 'Budget für eine Woche' : 'Budget' : 'Üblich', exact(z.yard)], z.yard !== null && [z.diff > 0 ? 'Darüber' : 'Darunter', exact(Math.abs(z.diff)), over ? 'warn' : 'sum']]),
     over && r.scope === 'monat' && z.streak > 0 && h('p', {}, `Das ist der ${z.streak + 1}. Monat in Folge über dem Budget. Vielleicht ist das Budget zu knapp.`),
     list.length > 0 && [h('h3', {}, 'Wofür'), pairs(list.slice(0, 6).map(p => [p.n + (p.count > 1 ? `, ${p.count} Mal` : ''), exact(p.sum)]))],
     over && r.scope === 'monat' && z.yard * 7 / days >= 500 && z.n > 2 && h('p', { class: 'side' }, `Im Rahmen bleibst du mit rund ${chf(Math.floor(z.yard * 7 / days / 500) * 500)} pro Woche.`),
     r.scope === 'monat' && plainBtn('r-alle-' + z.c.id, 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: z.c.id, q: '', span: 'monat' }), 'link')]);
 }
 function weekRest(r) {
-  const list = r.rows.filter(z => z.tx.length && !r.worse.includes(z)).sort((p, q) => q.spent - p.spent);
+  const list = r.rows.filter(z => (z.tx.length || z.est) && !r.worse.includes(z)).sort((p, q) => q.spent - p.spent);
   return list.length > 0 && h('section', { 'data-k': 'uebrige' }, h('h2', {}, r.worse.length ? 'Übrige Ausgaben' : 'Ausgaben'), h('div', { class: 'list' }, list.map((z, i) => reviewCard(z, i + 2, r))));
 }

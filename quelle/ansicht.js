@@ -15,7 +15,7 @@ function h(tag, props, ...kids) {
 const ICONS = {
   menu: 'M4 7h16M4 12h16M4 17h16', close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', check: 'M5 12.5l4.5 4.5L19 7.5',
   start: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', pruefung: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z', monat: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', planung: 'M4 19h16M7 19v-6M12 19V6M17 19v-9', buchungen: 'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01', verlauf: 'M4 17l5-5 4 3 7-8',
-  vermoegen: 'M4 7h14v12H4zM4 7l10-3v3M14 13h6M20 11v4', einstellungen: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4', mehr: 'M4.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M11.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0', sort: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3',
+  reisen: 'M4 8h16v11H4zM9 8V5h6v3M8.5 8v11M15.5 8v11', vermoegen: 'M4 7h14v12H4zM4 7l10-3v3M14 13h6M20 11v4', einstellungen: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4', mehr: 'M4.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M11.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0', sort: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3',
 };
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
@@ -42,9 +42,9 @@ function morph(a, b) {
 }
 
 /* ---------- Zustand der Ansicht ---------- */
-const TABS = [['start', 'Start'], ['monat', 'Rückblick'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
+const TABS = [['start', 'Start'], ['monat', 'Rückblick'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
 let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
-  pre: null, ask: null, open: '', shut: '', menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newKind: 'aus' };
+  pre: null, ask: null, open: '', shut: '', menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, newKind: 'aus' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
 const $k = k => [...document.querySelectorAll('[data-k]')].find(e => e.dataset.k === k);
@@ -61,7 +61,7 @@ if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) do
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;
-  Object.assign(ui, { open: '', shut: '', menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, opening: true }, o);
+  Object.assign(ui, { open: '', shut: '', menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
   render(); window.scrollTo(0, 0); $k('page').scrollTop = 0;
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
@@ -171,7 +171,7 @@ const importButton = main => filePick('import', 'Kontoauszug importieren', '.csv
 /* ---------- Seite ---------- */
 function render() {
   const need = !S.tx.length && !ui.pre && !['einstellungen', 'planung', 'vermoegen', 'pruefung'].includes(ui.tab) && !(ui.tab === 'start' && S.exam);
-  const v = ui.pre ? viewPreview() : need ? viewStart() : { start: viewHome, monat: viewReview, pruefung: viewExam, planung: viewPlan, buchungen: viewTx, verlauf: viewHistory, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
+  const v = ui.pre ? viewPreview() : need ? viewStart() : { start: viewHome, monat: viewReview, pruefung: viewExam, planung: viewPlan, buchungen: viewTx, reisen: viewTrips, verlauf: viewHistory, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
   const off = ui.menu, name = ui.pre ? 'Import prüfen' : TABS.find(t => t[0] === ui.tab)[1];
   const wide = WIDE.matches, title = need || (ui.tab === 'start' && !ui.pre) ? 'Finanzplaner' : name, fetchable = ['start', 'monat', 'buchungen'].includes(ui.tab) && !need && !ui.pre;
   const item = id => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), TABS.find(t => t[0] === id)[1]);
@@ -280,7 +280,7 @@ function budgetLine(spent, limit, word) {
   return !limit ? null : spent > limit ? h('span', { class: 'warn' }, `${chf(spent - limit)} über ${word}`) : h('span', { class: 'side' }, `noch ${chf(limit - spent)} von ${chf(limit)}`);
 }
 function monthParts() {
-  const x = sums(S, ui.month), pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), budget = c => pb ? pb.get(c.id) || 0 : c.b, spent = c => -x.by.get(c.id) || 0;
+  const x = sums(S, ui.month), all = x.out + x.shift, pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), budget = c => pb ? pb.get(c.id) || 0 : c.b, spent = c => -x.by.get(c.id) || 0;
   const cats = S.cats.filter(c => c.k === 'aus' && (c.id !== OPEN || spent(c) || budget(c))), total = cats.reduce((n, c) => n + budget(c), 0), tax = pb && S.plans[year].tax;
   const inn = S.cats.filter(c => c.k === 'ein' && x.by.get(c.id)), inv = S.cats.filter(c => c.k === 'anlage' && !(S.exam && c === examCat(S)) && (x.by.get(c.id) || pb?.get(c.id)));
   /* Überschrittene Budgets zuerst, Kategorien ohne Ausgabe und ohne Budget erst auf Wunsch */
@@ -288,13 +288,14 @@ function monthParts() {
   return { x,
     open: x.open > 0 && h('section', { class: 'list', 'data-k': 'offen' }, goCard('offen', 0, [h('span', { class: 'name' }, 'Buchungen zuordnen'), h('br'), h('span', { class: 'side' }, x.open === 1 ? '1 Buchung hat noch keine Kategorie' : `${x.open} Buchungen haben noch keine Kategorie`)], { tab: 'buchungen', cat: OPEN, q: '', span: 'monat' })),
     budget: h('section', { 'data-k': 'budget' }, h('h2', {}, 'Budget'),
-      total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(x.out)), bar(x.out / total, x.out > total, 'Anteil des Budgets'), budgetLine(x.out, total, 'Budget')))),
+      total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(all)), bar(all / total, all > total, 'Anteil des Budgets'), budgetLine(all, total, 'Budget')))),
+      Math.abs(x.shift) >= 100 && h('p', { class: 'side', 'data-k': 'verschoben' }, x.shift > 0 ? `${chf(x.shift)} davon hast du in einem anderen Monat bezahlt (Reise).` : `${chf(-x.shift)} aus diesem Monat zählen hier nicht (Reise).`),
       tax && tax.a > 0 && +ui.month.slice(5) >= tax.m && h('p', {}, `Diesen Monat für Steuern zurücklegen: ${chf(tax.a)}`),
       h('div', { class: 'list' }, shown.map((c, i) => {
-        const s = spent(c), b = budget(c);
-        return fold('m-' + c.id, i, [line(c.n, chf(s)), b > 0 && bar(s / b, s > b, `${c.n}: ${Math.round(s / b * 100)} Prozent des Budgets`), budgetLine(s, b, 'Budget')], () => {
+        const s = spent(c), b = budget(c), est = x.est.get(c.id) || 0, less = c === travelCat(S) ? x.minus : 0;
+        return fold('m-' + c.id, i, [line(c.n, chf(s)), b > 0 && bar(s / b, s > b, `${c.n}: ${Math.round(s / b * 100)} Prozent des Budgets`), budgetLine(s, b, 'Budget'), est > 0 && [b > 0 && h('br'), h('span', { class: 'side' }, `davon ${chf(est)} geschätzt`)]], () => {
           const tx = S.tx.filter(t => t.d.startsWith(ui.month) && catOf(S, t).id === c.id).sort((p, q) => p.a - q.a);
-          return [pairs([['Ausgegeben', exact(s)], b > 0 && ['Budget', exact(b)], b > 0 && [s > b ? 'Über Budget' : 'Noch frei', exact(Math.abs(b - s)), s > b ? 'warn' : '']]),
+          return [pairs([less !== 0 && ['Gebucht', exact(s + less)], less !== 0 && ['Alltag und Restguthaben', exact(-less)], ['Ausgegeben', exact(s)], est > 0 && ['Davon geschätzt, auf Reisen', exact(est)], b > 0 && ['Budget', exact(b)], b > 0 && [s > b ? 'Über Budget' : 'Noch frei', exact(Math.abs(b - s)), s > b ? 'warn' : '']]),
             c.id === OPEN ? null : pb ? h('p', { class: 'side' }, `Das Budget kommt aus deiner Planung ${year}.`) : amountField('b-' + c.id, 'Budget pro Monat', c.b, n => { c.b = n; }),
             tx.length > 0 && [h('h3', {}, tx.length > 5 ? 'Grösste Buchungen' : 'Buchungen'), pairs(tx.slice(0, 5).map(t => [showDate(t.d).slice(0, 6) + ' ' + t.t.slice(0, 60), exact(-t.a)]))],
             tx.length > 0 && plainBtn('alle-' + c.id, 'Alle ansehen', () => go({ tab: 'buchungen', cat: c.id, q: '', span: 'monat' }), 'link')];
@@ -351,7 +352,7 @@ function txCard(t, i, date) {
 /* ---------- Verlauf ---------- */
 function viewHistory() {
   const ms = [...new Set(S.tx.map(t => t.d.slice(0, 7)))].sort(), rows = [];
-  for (let m = ms[0]; m <= ms.at(-1); m = shiftMonth(m, 1)) rows.push({ m, ...sums(S, m) });
+  for (let m = ms[0]; m <= ms.at(-1); m = shiftMonth(m, 1)) rows.push({ m, ...sums(S, m, null) });
   const show = rows.slice(-ui.hist).reverse(), max = Math.max(1, ...show.flatMap(r => [r.inn, r.out])), avg = f => Math.round(show.reduce((n, r) => n + f(r), 0) / show.length);
   return { key: 'verlauf-' + ui.hist, label: 'Im Schnitt pro Monat übrig', number: chf(avg(r => r.rest)), sub: [['Einnahmen', chf(avg(r => r.inn))], ['Ausgaben', chf(avg(r => r.out))], show.some(r => r.inv) && ['Zurückgelegt', chf(avg(r => r.inv))]],
     top: segments('hist', ui.hist, [['6', '6 Monate'], ['12', '12 Monate'], ['24', '24 Monate']], v => go({ hist: v })),
@@ -439,15 +440,17 @@ function planItems({ y, p, T, cat }) {
 function planCompare({ y, p }) {
   const last = S.tx.filter(t => t.d.startsWith(y)).reduce((m, t) => t.d > m ? t.d : m, ''), upto = +last.slice(5, 7);
   if (!last) return h('section', {}, h('h2', {}, 'Noch nichts zu vergleichen'), h('p', {}, `Sobald du Buchungen aus ${y} importierst, siehst du hier, wie gut dein Plan aufgeht.`), h('div', { class: 'row' }, importButton(true)));
-  const real = new Map(S.cats.map(c => [c.id, 0])), plan = new Map(real);
+  const real = new Map(S.cats.map(c => [c.id, 0])), plan = new Map(real), est = new Map(), trips = tripInfo(S);
   for (let m = 1; m <= upto; m++) {
-    for (const [id, v] of sums(S, y + '-' + String(m).padStart(2, '0')).by) real.set(id, real.get(id) + v);
+    const x = sums(S, y + '-' + String(m).padStart(2, '0'), trips);
+    for (const [id, v] of x.by) real.set(id, real.get(id) + v);
+    for (const [id, v] of x.est) est.set(id, (est.get(id) || 0) + v);
     for (const i of p.items) plan.set(i.c, plan.get(i.c) + due(i, m));
   }
   const group = (k, title) => {
     const list = S.cats.filter(c => c.k === k).map(c => [c, plan.get(c.id), (k === 'ein' ? 1 : -1) * real.get(c.id) || 0]).filter(([, a, b]) => a || b);
     return list.length > 0 && h('section', { 'data-k': 'v-' + k }, h('h2', {}, title), h('div', { class: 'list' }, list.map(([c, a, b], i) => fold('c-' + c.id, i, [line(c.n, chf(b)), a > 0 && bar(b / a, k === 'aus' && b > a, 'Anteil des Plans'),
-      !a ? h('span', { class: k === 'aus' ? 'warn' : 'side' }, 'Nicht geplant') : k === 'aus' ? budgetLine(b, a, 'Plan') : h('span', { class: 'side' }, `geplant ${chf(a)}`)], () => [pairs([['Geplant', exact(a)], ['Tatsächlich', exact(b)], ['Abweichung', exact(b - a, true), 'sum']])]))));
+      !a ? h('span', { class: k === 'aus' ? 'warn' : 'side' }, 'Nicht geplant') : k === 'aus' ? budgetLine(b, a, 'Plan') : h('span', { class: 'side' }, `geplant ${chf(a)}`)], () => [pairs([['Geplant', exact(a)], ['Tatsächlich', exact(b)], est.get(c.id) > 0 && ['Davon geschätzt, auf Reisen', exact(est.get(c.id))], ['Abweichung', exact(b - a, true), 'sum']])]))));
   };
   return [h('section', {}, h('p', {}, `${upto === 1 ? 'Januar' : 'Januar bis ' + MONTHS[upto - 1]}, nach deinen importierten Buchungen. Der letzte Monat ist vielleicht noch nicht vollständig.`)), group('aus', 'Ausgaben'), group('anlage', 'Sparen und anlegen'), group('ein', 'Einnahmen')];
 }
@@ -503,7 +506,7 @@ function viewSettings() {
       fixed.includes(c.id) ? h('p', { class: 'side' }, 'Diese Kategorie braucht die App, sie lässt sich nur umbenennen.') : sure('cd-' + c.id, 'Kategorie entfernen', `«${c.n}» entfernen? Ihre Buchungen bleiben erhalten und werden neu zugeordnet.`, 'Entfernen', () => {
         const y = Object.keys(S.plans).find(k => S.plans[k].items.some(z => z.c === c.id));
         if (y) return fail(new Fail('cd-' + c.id, `Wird in der Planung ${y} verwendet. Gib den Posten dort zuerst eine andere Kategorie.`));
-        S.cats = S.cats.filter(z => z !== c); S.rules = S.rules.filter(r => r.c !== c.id); for (const t of S.tx) if (t.c === c.id) delete t.c;
+        S.cats = S.cats.filter(z => z !== c); S.rules = S.rules.filter(r => r.c !== c.id); for (const t of S.tx) if (t.c === c.id) delete t.c; delete S.home[c.id];
         if (save()) ok('kat', `«${c.n}» entfernt`); settle({ open: '' });
       })]))), h('div', {}, status('kat')),
       h('h3', {}, 'Neue Kategorie'), h('div', { class: 'card pad' }, h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { 'data-k': 'cat-neu', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('cat-neu')), chips('nk', ui.newKind, Object.entries(kinds), v => settle({ newKind: v })),
@@ -548,6 +551,11 @@ function startDemo() {
   /* Ein Monat, der nicht so gut lief, damit der Rückblick etwas zu zeigen hat */
   const last = shiftMonth(now, -1);
   addTx(S.tx, [['06', 'Café Beispiel', -1840], ['07', 'Restaurant Sonne', -6250], ['13', 'Pizzeria Beispiel', -4480], ['20', 'Restaurant Sonne', -7120], ['14', 'Zalando Bestellung', -18990], ['21', 'Theater Beispiel', -6800]].map(([d, t, a]) => ({ d: last + '-' + d, t, a })));
+  /* Zehn Tage Ferien: zuhause fällt in dieser Zeit nichts an, bezahlt wird mit einer anderen Karte */
+  const away = shiftMonth(now, -2), on = [away + '-10', away + '-19'];
+  S.tx = S.tx.filter(t => t.d < on[0] || t.d > on[1] || !HOME.includes(catOf(S, t).id));
+  addTx(S.tx, [{ d: away + '-09', t: 'Überweisung Reisekarte Beispiel', a: -120000, c: 'reisen' }, { d: shiftMonth(away, -1) + '-18', t: 'EasyJet Beispielflug', a: -18600 }]);
+  S.trips = [{ id: uid(), n: 'Lissabon', from: on[0], to: on[1], left: 8000, tx: { [S.tx.at(-1).id]: true } }];
   S.tx = S.tx.filter(t => t.d <= addDays(today(), -3));            // ein Auszug ist nie ganz aktuell
   const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 40, 1500, 200, 200, 300];
   S.worth = { bank: { a: 1240000, d: today() }, inv: { a: 685000, d: today() } };

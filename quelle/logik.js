@@ -428,17 +428,34 @@ function examStatus(s, now = thisMonth()) {
   const soll = target - once - gap * (gapOf(e.learn, now) + 1);       // in der Lernzeit: was Ende dieses Monats noch da sein sollte
   return { mon, once, gap, n, target, total, paid, phase, future, open, proj, short, need, later, rows, soll };
 }
-/* Was die Jahresplanung in den Sparmonaten im Schnitt übrig lässt, ohne die Sparrate selbst und nach Steuerrückstellung */
+/* Was die Jahresplanung in den Sparmonaten im Schnitt übrig lässt: nach Steuerrückstellung, vor Sparrate und Anlegen */
 function examRoom(s, now = thisMonth()) {
   const e = s.exam, first = now > e.from ? now : e.from, c = examCat(s);
   for (const y of Object.keys(s.plans).sort()) {
     const a = first.slice(0, 4) === y ? +first.slice(5) : first.slice(0, 4) < y ? 1 : 13, last = shiftMonth(e.learn, -1), b = last.slice(0, 4) === y ? +last.slice(5) : last.slice(0, 4) > y ? 12 : 0, p = s.plans[y];
     if (a > b || !p.items.some(i => i.c === 'lohn' && i.a > 0)) continue;
     const rows = planMonths(s, y); let free = rows[b - 1].free - (a > 1 ? rows[a - 2].free : p.start - p.tax.s);
-    for (const i of p.items) if (c && i.c === c.id) for (let m = a; m <= b; m++) free += due(i, m);
+    for (const i of p.items) if (c && i.c === c.id || isInvest(s, i.c)) for (let m = a; m <= b; m++) free += due(i, m);
     return { y, a, b, per: Math.floor(free / (b - a + 1)) };
   }
   return null;
+}
+/* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
+const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;
+function investMonth(s, m) {
+  const x = sums(s, m), e = s.exam, y = m.slice(0, 4), n = +m.slice(5), p = hasPlan(s, y) ? s.plans[y] : null, paid = examPaid(s).get(m), booked = paid && !paid.hand ? paid.a : 0;
+  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : 0), tax = p && n >= p.tax.m ? p.tax.a : 0;
+  /* Rücklage für Rechnungen, die nicht jeden Monat kommen. Ist diesen Monat eine fällig, steckt sie schon in den Ausgaben. */
+  const rare = p ? p.items.filter(i => i.r !== 1 && s.cats.find(c => c.id === i.c).k === 'aus' && !(i.c === 'steuern' && (p.tax.a || p.tax.s))) : [];
+  const later = Math.max(0, Math.ceil(rare.reduce((z, i) => z + yearSum(i), 0) / 12) - rare.reduce((z, i) => z + due(i, n), 0)), done = x.inv - booked;
+  return { inn: x.inn, out: x.out, tax, later, exam, done, free: x.inn - x.out - tax - later - exam - done };
+}
+/* Den Rest als Posten «Geld anlegen» in die Jahresplanung */
+function planInvest(s, { y, a, b }, amount) {
+  const p = s.plans[y]; let c = ownCat(s.cats, 'anlegen');
+  if (!c) s.cats.push(c = { ...NEW_CATS.find(z => z.id === 'anlegen') });
+  p.items = p.items.filter(i => !isInvest(s, i.c));
+  p.items.push({ id: uid(), n: 'Geld anlegen', c: c.id, a: amount, r: 1, m: a, e: b });
 }
 const examYears = s => Object.keys(s.plans).filter(y => y >= s.exam.from.slice(0, 4) && y <= shiftMonth(s.exam.learn, -1).slice(0, 4)).sort();
 /* Sparrate als Posten in die Jahresplanung. Ist sie einmal dort, folgt sie jeder Änderung am Sparplan. */

@@ -42,7 +42,7 @@ function morph(a, b) {
 }
 
 /* ---------- Zustand der Ansicht ---------- */
-const TABS = [['monat', 'Monat'], ['pruefung', 'Anwaltsprüfung'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
+const TABS = [['monat', 'Monat'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
 let ui = { tab: 'monat', month: thisMonth(), year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newKind: 'aus' };
 let doneTimer, openTimer;
@@ -187,7 +187,7 @@ function viewStart() {
       typeof syncCfg === 'function' && !demo && h('p', { class: 'side' }, 'Schon auf einem anderen Gerät oder in einem anderen Browser importiert? Jeder speichert für sich, auch die App auf dem Home-Bildschirm und Safari. Richte dort unter «Einstellungen» den Abgleich ein und verbinde dann dieses Gerät.'),
       h('div', { class: 'row' }, importButton(true), !demo && !broken && plainBtn('demo-an', 'Beispiel ansehen', startDemo))),
     h('section', {}, h('h2', {}, 'So kommst du bei Raiffeisen zur Datei'), h('p', {}, 'Im E-Banking am Computer: Zahlungen, dann Datentransfer, dann «Download Kontodaten». Konto und Zeitraum wählen, als Format «XML (ISO)» in der Version 2019 nehmen und herunterladen. «Excel CSV» geht auch.')),
-    h('section', { class: 'list' }, goCard('zu-pruefung', 0, h('span', { class: 'name' }, 'Für die Anwaltsprüfung sparen'), { tab: 'pruefung' }), goCard('zu-plan', 1, h('span', { class: 'name' }, 'Ohne Auszug direkt planen'), { tab: 'planung' }), goCard('zu-sich', 2, h('span', { class: 'name' }, typeof syncCfg === 'function' ? 'Mit anderem Gerät verbinden oder Sicherung laden' : 'Sicherung laden'), { tab: 'einstellungen' }))] };
+    h('section', { class: 'list' }, goCard('zu-pruefung', 0, h('span', { class: 'name' }, 'Sparplan erstellen'), { tab: 'pruefung' }), goCard('zu-plan', 1, h('span', { class: 'name' }, 'Ohne Auszug direkt planen'), { tab: 'planung' }), goCard('zu-sich', 2, h('span', { class: 'name' }, typeof syncCfg === 'function' ? 'Mit anderem Gerät verbinden oder Sicherung laden' : 'Sicherung laden'), { tab: 'einstellungen' }))] };
 }
 async function startImport(file, step) {
   if (/\.zip$/i.test(file.name)) throw new Fail('import', 'Bitte die ZIP-Datei zuerst per Doppelklick entpacken und die XML-Datei daraus wählen.');
@@ -364,7 +364,7 @@ function planOverview({ y, p, rows, T, taxes, rest, inv, cat }) {
     jobCard(p, T, cat, y), h('div', {}, status('plan')),
     h('section', { 'data-k': 'basis' }, h('h2', {}, 'Grundlagen'), h('div', { class: 'list' },
       fold('p-start', 0, line(`Kontostand am 1. Januar`, chf(p.start)), () => [amountField('pstart', `Kontostand am 1. Januar ${y}`, p.start, n => { p.start = n; }, true)]),
-      fold('p-goal', 1, [line('Sparziel', p.goal ? chf(p.goal) : 'Noch keines'), p.goal > 0 && [bar(rest / p.goal, false, 'Anteil des Sparziels'), rest >= p.goal ? h('span', { class: 'side' }, `Geht auf, ${chf(rest - p.goal)} mehr als nötig`) : h('span', { class: 'warn' }, `Es fehlen ${chf(p.goal - rest)}, das sind ${chf(Math.ceil((p.goal - rest) / 12))} pro Monat`), inv > 0 && [h('br'), h('span', { class: 'side' }, `${chf(inv)} zum Zurücklegen sind mitgezählt`)]]], () => [amountField('pgoal', `Sparziel für ${y}`, p.goal, n => { p.goal = n; })]),
+      !p.goal ? goCard('p-sparplan', 1, [line('Sparplan', S.exam?.rate ? chf(S.exam.rate) + ' pro Monat' : 'Noch keiner'), h('span', { class: 'side' }, S.exam?.rate && !planSum(p, id => id === examCat(S)?.id) ? 'noch nicht in dieser Planung' : S.exam?.rate ? `Anwaltsprüfung ${chf(planSum(p, id => id === examCat(S)?.id))}, anlegen ${chf(planSum(p, id => isInvest(S, id)))} in diesem Jahr` : 'für die Anwaltsprüfung')], { tab: 'pruefung', exam: 'stand' }) : fold('p-goal', 1, [line('Sparziel', p.goal ? chf(p.goal) : 'Noch keines'), p.goal > 0 && [bar(rest / p.goal, false, 'Anteil des Sparziels'), rest >= p.goal ? h('span', { class: 'side' }, `Geht auf, ${chf(rest - p.goal)} mehr als nötig`) : h('span', { class: 'warn' }, `Es fehlen ${chf(p.goal - rest)}, das sind ${chf(Math.ceil((p.goal - rest) / 12))} pro Monat`), inv > 0 && [h('br'), h('span', { class: 'side' }, `${chf(inv)} zum Zurücklegen sind mitgezählt`)]]], () => [amountField('pgoal', `Sparziel für ${y}`, p.goal, n => { p.goal = n; })]),
       fold('p-tax', 2, [line('Rückstellung für Steuern', T.a ? chf(T.a) + ' pro Monat' : 'Noch keine'), T.a > 0 && h('span', { class: 'side' }, `ab ${MONTHS[T.m - 1]}, Ende Jahr ${chf(rows[11].tax)} reserviert`)], () => [h('p', {}, 'Dieses Geld bleibt auf deinem Konto, gilt aber als reserviert. Eine Steuerzahlung unter «Posten» wird zuerst daraus bezahlt und zählt nicht doppelt.'),
         h('div', { class: 'fields' }, amountField('ptax', 'Pro Monat', T.a, n => { T.a = n; }), pick('ptaxm', 'Ab', T.m, MON, v => { T.m = +v; }), amountField('ptaxs', 'Schon zurückgelegt am 1. Januar', T.s, n => { T.s = n; }))])),
       irregular > 0 && h('p', { class: 'side', style: 'margin-top:14px' }, `Für Rechnungen, die nicht jeden Monat kommen, brauchst du im Schnitt ${chf(Math.ceil(irregular / 12))} pro Monat, ${chf(irregular)} im Jahr.`)),
@@ -390,7 +390,7 @@ function planItems({ y, p, T, cat }) {
         plainBtn('del-' + i.id, 'Posten entfernen', () => { p.items = p.items.filter(z => z !== i); if (save()) ok('g-' + k, 'Entfernt'); settle({ open: '' }); }, 'link')]);
     })), h('div', { class: 'row' }, plainBtn('add-' + k, 'Posten hinzufügen', () => { const id = uid(); p.items.push({ id, n: '', c: (cats.find(c => c[0] === first) || cats[0])[0], a: 0, r: k === 'aus' ? 12 : 1, m: 1, e: 12 }); save(); settle({ open: 'i-' + id, shut: ui.open }); $k('pn-' + id)?.focus(); }), status('g-' + k)));
   };
-  return [jobCard(p, T, cat, y), h('div', {}, status('plan')), group('ein', 'Einnahmen', 'lohn'), group('aus', 'Ausgaben', OPEN), group('anlage', 'Sparen und anlegen', 'anlegen', 'Das Geld verlässt dein Bankkonto, zählt aber nicht als Ausgabe und gehört zu deinem Sparziel.'), group('neutral', 'Umbuchungen auf eigene Konten', 'umbuchung', 'Zum Beispiel in die Säule 3a. Sie senken den Kontostand, zählen aber nicht als Ausgabe.')];
+  return [jobCard(p, T, cat, y), h('div', {}, status('plan')), group('ein', 'Einnahmen', 'lohn'), group('aus', 'Ausgaben', OPEN), group('anlage', 'Sparen und anlegen', 'anlegen', 'Das Geld verlässt dein Bankkonto, zählt aber nicht als Ausgabe.'), group('neutral', 'Umbuchungen auf eigene Konten', 'umbuchung', 'Zum Beispiel in die Säule 3a. Sie senken den Kontostand, zählen aber nicht als Ausgabe.')];
 }
 function planCompare({ y, p }) {
   const last = S.tx.filter(t => t.d.startsWith(y)).reduce((m, t) => t.d > m ? t.d : m, ''), upto = +last.slice(5, 7);
@@ -503,7 +503,7 @@ function startDemo() {
   for (let i = 5; i >= 0; i--) addTx(S.tx, [{ d: shiftMonth(now, -i) + '-27', t: 'Dauerauftrag Sparen Anwaltsprüfung', a: -50000 }]);
   const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 40, 1500, 200, 200, 300];
   S.worth = { bank: { a: 1240000, d: today() }, inv: { a: 685000, d: today() } };
-  S.plans[ui.year] = { start: 900000, goal: 800000, tax: { a: 65000, m: 1, s: 0 }, items: TEMPLATE.map(([n, c, r, m], i) => ({ id: uid(), n, c, a: amounts[i] * 100, r, m, e: 12 })).filter(i => i.a) };
+  S.plans[ui.year] = { start: 900000, goal: 0, tax: { a: 65000, m: 1, s: 0 }, items: TEMPLATE.map(([n, c, r, m], i) => ({ id: uid(), n, c, a: amounts[i] * 100, r, m, e: 12 })).filter(i => i.a) };
   const cost = [1550, 480, 400, 300, 30, 1500, 2400, 350, 550, 3000];
   S.exam = { ...newExam(emptyState(), shiftMonth(now, -5)), have: 200000, rate: 100000, learn: shiftMonth(now, 13), exam: shiftMonth(now, 16), back: shiftMonth(now, 18), items: EXAM_COSTS.map(([id, n, r], i) => ({ id, n, a: cost[i] * 100, r })) };
   jump(); go({ tab: 'monat' });

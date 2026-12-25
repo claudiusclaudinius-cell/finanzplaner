@@ -52,17 +52,25 @@ function flatten(s) {
   for (const x of s.imports) put('i:' + x.id, x);
   for (const t of s.tx) put('t:' + t.id, t);
   for (const [y, p] of Object.entries(s.plans)) { put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); put(`p:${y}:tax`, p.tax); for (const i of p.items) put(`p:${y}:item:${i.id}`, i); }
+  if (s.exam) {
+    const { from, learn, exam, back, items, log, ...rest } = s.exam;
+    put('e:zeit', { from, learn, exam, back }); for (const [k, v] of Object.entries(rest)) put('e:' + k, v);
+    for (const i of items) put('e:kosten:' + i.id, i); for (const [k, a] of Object.entries(log)) put('e:monat:' + k, a);
+  }
   return m;
 }
 function unflatten(m) {
   const s = { v: DATA_V, tx: [], rules: [], imports: [], cats: [], plans: {}, worth: {} }, list = { c: s.cats, r: s.rules, i: s.imports, t: s.tx };
+  const e = { have: 0, rate: 0, pay: 0, own: true, items: [], log: {} };
   for (const [k, raw] of m) {
     const v = JSON.parse(raw);
+    if (k[0] === 'e') { const [, what, id] = k.split(':'); if (what === 'zeit') Object.assign(e, v); else if (what === 'kosten') e.items.push(v); else if (what === 'monat') e.log[id] = v; else e[what] = v; continue; }
     if (k[0] === 'w') { s.worth[k.slice(2)] = v; continue; }
     if (k[0] !== 'p') { list[k[0]].push(v); continue; }
     const [, y, what] = k.split(':'), p = s.plans[y] ||= { start: 0, goal: 0, tax: noTax(), items: [] };
     if (what === 'item') p.items.push(v); else p[what] = v;
   }
+  if (e.from) s.exam = e;                                  // ohne Termine wurde der Sparplan auf einem Gerät gelöscht
   return s;
 }
 const marks = m => Object.fromEntries([...m].map(([k, v]) => [k, textHash(v)]));

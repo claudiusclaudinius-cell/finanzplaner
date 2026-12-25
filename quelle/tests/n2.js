@@ -1,7 +1,7 @@
 require('./lib')({reducedMotion:'reduce'},async T=>{const {p,A,k,w,body,S,file,nav}=T;const http=require('http');
 // Daten aus alter Fassung v2 mit Plan
-await p.goto('file:///tmp/t/v2.html');await p.evaluate(()=>{startDemo();demo=false;save()});const old=await p.evaluate(()=>JSON.stringify([S.tx.map(t=>[t.d,t.t,t.a,t.c,t.i||'']),S.cats.filter(c=>!['reisen','anlegen','abos'].includes(c.id)),S.rules,Object.entries(S.plans).map(([y,q])=>[y,q.start,q.goal,q.tax,q.items.map(({id,...i})=>i)])]));
-await p.goto(T.U);A.equal(await S(()=>JSON.stringify([S.tx.map(t=>[t.d,t.t,t.a,t.c,t.i||'']),S.cats.filter(c=>!['reisen','anlegen','abos'].includes(c.id)),S.rules,Object.entries(S.plans).map(([y,q])=>[y,q.start,q.goal,q.tax,q.items.map(({id,...i})=>i)])])),old);
+await p.goto('file:///tmp/t/v2.html');await p.evaluate(()=>{startDemo();demo=false;save()});const old=await p.evaluate(()=>JSON.stringify([S.tx.map(t=>[t.d,t.t,t.a,t.c,t.i||'']),S.cats.filter(c=>!['reisen','anlegen','abos','pruefung'].includes(c.id)),S.rules,Object.entries(S.plans).map(([y,q])=>[y,q.start,q.goal,q.tax,q.items.map(({id,...i})=>i)])]));
+await p.goto(T.U);A.equal(await S(()=>JSON.stringify([S.tx.map(t=>[t.d,t.t,t.a,t.c,t.i||'']),S.cats.filter(c=>!['reisen','anlegen','abos','pruefung'].includes(c.id)),S.rules,Object.entries(S.plans).map(([y,q])=>[y,q.start,q.goal,q.tax,q.items.map(({id,...i})=>i)])])),old);
 const y=await S(()=>ui.year);await nav('planung');let t=await body();A(/Geht auf/.test(t)&&/Vorschau pro Monat/.test(t));await k('h-pm-1').click();await w();A(/Mietkaution/.test(await body()));
 await k('plan-weg').click();await w();await k('plan-weg-ja').click();await w();A(/Noch keine Planung/.test(await body()));
 await k('w-alltag').click();await w();A(/Alltagsausgaben sind Durchschnitte/.test(await body()));await k('job-ok').click();await w();A.equal(await S(()=>document.activeElement.dataset.k),'job-net');

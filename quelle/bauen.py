@@ -8,7 +8,7 @@ def schrift(name, datei, dicke):
 s = lies('rahmen.html')
 for marke, text in {
     '/*SCHRIFTEN*/': schrift('Source Serif 4', 'source-serif-4-latin-500-normal.woff2', 500) + '\n' + schrift('Hanken Grotesk', 'hanken-grotesk-latin-wght-normal.woff2', '100 900'),
-    '/*STIL*/': lies('stil.css'), '/*LOGIK*/': lies('logik.js'), '/*ANSICHT*/': lies('ansicht.js'),
+    '/*STIL*/': lies('stil.css'), '/*LOGIK*/': lies('logik.js'), '/*PRUEFUNG*/': lies('pruefung.js'), '/*ANSICHT*/': lies('ansicht.js'),
 }.items():
     assert s.count(marke) == 1, marke
     s = s.replace(marke, text)

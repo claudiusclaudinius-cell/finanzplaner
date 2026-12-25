@@ -7,7 +7,7 @@ const START_CATS = [
   ['verkehr', 'Verkehr', 'aus'], ['gesundheit', 'Gesundheit', 'aus'], ['versicherung', 'Versicherungen', 'aus'],
   ['telekom', 'Telefon und Internet', 'aus'], ['abos', 'Abonnements', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'], ['reisen', 'Reisen', 'aus'],
   ['einkauf', 'Einkäufe', 'aus'], ['bargeld', 'Bargeld', 'aus'], ['gebuehren', 'Bankgebühren', 'aus'],
-  [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
+  [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['pruefung', 'Sparen für die Anwaltsprüfung', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
 ];
 const START_WORDS = {
   lohn: 'lohn,lohnzahlung,salär,gehalt,salaire',
@@ -27,12 +27,13 @@ const START_WORDS = {
   bargeld: 'bancomat,bargeldbezug,barbezug,geldautomat',
   gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr',
   anlegen: 'anlagekonto,kontoübertrag anlagekonto,anlagesparplan,fondssparplan,fondskauf,wertschriftenkauf,raiffeisen rio,swissquote,saxo bank,true wealth,truewealth,selma finance,findependent,inyova,degiro,interactive brokers',
+  pruefung: 'sparen anwaltsprüfung,sparen für die anwaltsprüfung,sparplan anwaltsprüfung,sparkonto anwaltsprüfung',
   umbuchung: 'kontoübertrag,eigenübertrag,übertrag eigenes konto',
 };
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 5;
+const DATA_V = 6;
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -51,8 +52,8 @@ function addTx(list, incoming) {
   }
   return list;
 }
-/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
-const NEW_CATS = ['reisen', 'anlegen', 'abos'].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
+/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
+const NEW_CATS = ['reisen', 'anlegen', 'abos', 'pruefung'].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
 function ownCat(cats, id) {
   const d = NEW_CATS.find(c => c.id === id);
   return cats.find(c => c.id === id) || (d && cats.find(c => c.k !== 'ein' && [d.n.toLowerCase(), ...(id === 'abos' ? ['abos', 'abo', 'abonnemente'] : [])].includes(c.n.trim().toLowerCase())));
@@ -61,6 +62,7 @@ function withNewCats(cats, v) {
   const out = [...cats], put = (id, at) => { if (!ownCat(cats, id)) out.splice(at < 0 ? out.length : at, 0, { ...NEW_CATS.find(c => c.id === id) }); };
   const open = out.findIndex(c => c.id === OPEN), tel = out.findIndex(c => c.id === 'telekom');
   if (v < 5) put('abos', tel < 0 ? open : tel + 1);
+  if (v < 6) { const a = out.findIndex(c => c.id === 'anlegen'); put('pruefung', a < 0 ? out.findIndex(c => c.id === 'umbuchung') : a + 1); }
   if (v >= 4) return out;
   const i = out.findIndex(c => c.id === 'freizeit');
   put('reisen', i < 0 ? out.findIndex(c => c.id === OPEN) : i + 1); put('anlegen', out.findIndex(c => c.id === 'umbuchung'));
@@ -302,9 +304,9 @@ function guessWord(text) {
 const today = () => thisMonth() + '-' + String(new Date().getDate()).padStart(2, '0');
 function worthNow(s) {
   const kind = t => catOf(s, t).k, one = (w, f) => { if (!w) return null; const since = s.tx.filter(t => t.d > w.d).reduce((n, t) => n + f(t), 0); return { ...w, since, now: w.a + since }; };
-  return { bank: one(s.worth.bank, t => t.a), inv: one(s.worth.inv, t => kind(t) === 'anlage' ? -t.a : 0) };
+  return { bank: one(s.worth.bank, t => t.a), inv: one(s.worth.inv, t => kind(t) === 'anlage' && catOf(s, t) !== examCat(s) ? -t.a : 0) };
 }
-const hasData = s => s.tx.length > 0 || Object.keys(s.plans).length > 0 || Object.keys(s.worth).length > 0;
+const hasData = s => s.tx.length > 0 || Object.keys(s.plans).length > 0 || Object.keys(s.worth).length > 0 || !!s.exam;
 
 /* ---------- Jahresplanung ---------- */
 const noTax = () => ({ a: 0, m: 1, s: 0 });   // Steuerrückstellung: pro Monat, ab Monat, schon zurückgelegt
@@ -346,7 +348,7 @@ function suggest(s) {
   const per = months.map(m => sums(s, m)), round = v => Math.round(v / 500) * 500;
   const add = (name, c, a, r, m) => { if (round(a) > 0) out.push({ n: name, c, a: round(a), r, m, e: 12 }); };
   for (const c of s.cats) {
-    if (c.k === 'neutral') continue;
+    if (c.k === 'neutral' || (s.exam && c === examCat(s))) continue;      // die Sparrate kommt aus dem Sparplan
     const v = per.map(x => Math.max(0, x.by.get(c.id) * (c.k === 'ein' ? 1 : -1))), used = v.filter(x => x > 0).length;
     const name = c.id === OPEN ? 'Übriges' : c.n;
     if (n >= 6 && used * 3 <= n) { v.forEach((x, i) => add(name, c.id, x, 12, +months[i].slice(5))); continue; }
@@ -364,7 +366,7 @@ const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mie
 const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || (c === 'reisen' ? 'freizeit' : c), ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
 /* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
-const nextItems = items => items.filter(i => i.r === 12 || i.e === 12).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
+const nextItems = items => items.filter(i => i.id !== 'pruefung' && (i.r === 12 || i.e === 12)).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
 
 /* Alltag aus den Buchungen, Einnahmen und Fixkosten als leere Posten zum Ausfüllen */
 const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];
@@ -373,12 +375,93 @@ function suggestDaily(s) {
   const blank = templateFor(s).filter(([, c, , , k]) => kind.has(c) && (!have.has(c) || k)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 }));
   return [...blank, ...daily];
 }
-/* Neue Stelle: Monatslohn ab Startmonat, 13. Monatslohn anteilig nach gearbeiteten Monaten */
-const newJob = (net, from, extra) => [{ n: 'Lohn netto', c: 'lohn', a: net, r: 1, m: from, e: 12 }, ...(extra ? [{ n: from > 1 ? '13. Monatslohn, anteilig' : '13. Monatslohn', c: 'lohn', a: Math.round(net * (13 - from) / 12), r: 12, m: 12, e: 12 }] : [])];
+/* Neue Stelle: Monatslohn ab Startmonat, 13. Monatslohn anteilig nach gearbeiteten Monaten.
+   Beginnt sie mitten im Monat, kommt der erste Lohn anteilig nach Kalendertagen als eigener Posten. */
+const daysIn = (y, m) => new Date(Date.UTC(+y, m, 0)).getUTCDate();
+const firstPay = (net, y, m, day) => ({ n: `Lohn netto, ab ${day}. ${MONTHS[m - 1]}`, c: 'lohn', a: Math.round(net * (daysIn(y, m) - day + 1) / daysIn(y, m)), r: 12, m, e: 12 });
+const newJob = (net, from, extra, y, day = 1) => [...(day > 1 ? [firstPay(net, y, from, day)] : []), ...(day > 1 && from === 12 ? [] : [{ n: 'Lohn netto', c: 'lohn', a: net, r: 1, m: day > 1 ? from + 1 : from, e: 12 }]),
+  ...(extra ? [{ n: from > 1 || day > 1 ? '13. Monatslohn, anteilig' : '13. Monatslohn', c: 'lohn', a: Math.round(net * (12 - from + (day > 1 ? (daysIn(y, from) - day + 1) / daysIn(y, from) : 1)) / 12), r: 12, m: 12, e: 12 }] : [])];
+
+/* ---------- Anwaltsprüfung: Bedarf für die Lernzeit, Sparplan bis dahin, Umsetzung Monat für Monat ----------
+   s.exam: from = erster Sparmonat, learn = erster Lernmonat, exam = Prüfungsmonat, back = erster Monat mit vollem Lohn, have = am Anfang von «from» schon gespart,
+   rate = Sparrate pro Monat, pay = Nettolohn pro Monat in der Lernzeit, own = liegt auf eigenem Konto, items = Kosten (r 1: jeden Lernmonat, 0: einmal), log = von Hand eingetragene Beträge je Monat */
+const examCat = s => ownCat(s.cats, 'pruefung');
+const monthNo = m => +m.slice(0, 4) * 12 + +m.slice(5), gapOf = (a, b) => monthNo(b) - monthNo(a);
+const EXAM_COSTS = [['leben-wohnen', 'Wohnen', 1], ['leben-lebensmittel', 'Lebensmittel', 1], ['leben-gesundheit', 'Krankenkasse und Gesundheit', 1], ['leben-alltag', 'Übriger Alltag', 1], ['unfall', 'Unfalldeckung der Krankenkasse', 1],
+  ['gebuehr', 'Prüfungsgebühr', 0], ['kurs', 'Vorbereitungskurs', 0], ['buecher', 'Bücher und Skripte', 0], ['ahv', 'AHV-Beitrag ohne Anstellung', 0], ['reserve', 'Reserve', 0]];
+const latestPlan = s => Object.keys(s.plans).filter(y => s.plans[y].items.some(i => i.a > 0 && s.cats.some(c => c.id === i.c && c.k === 'aus'))).sort().at(-1);
+/* Monatliche Lebenskosten aus der Jahresplanung: ohne Steuern, Umzug und Kosten, die nur mit der Stelle anfallen */
+function livingCosts(s, y) {
+  const by = new Map(), skip = [...JOB_ITEMS, 'Mietkaution', 'Umzug und Einrichtung'];
+  for (const i of s.plans[y].items) if (i.a > 0 && i.c !== 'steuern' && !skip.includes(i.n) && s.cats.find(c => c.id === i.c).k === 'aus' && (i.r === 12 || i.e === 12)) by.set(i.c, (by.get(i.c) || 0) + i.a / i.r);
+  return s.cats.filter(c => by.has(c.id)).map(c => ({ id: 'leben-' + c.id, n: c.id === OPEN ? 'Übriges' : c.n, a: Math.ceil(by.get(c.id) / 500) * 500, r: 1 }));
+}
+function newExam(s, now = thisMonth()) {
+  const jobs = Object.entries(s.plans).flatMap(([y, p]) => p.items.filter(i => i.c === 'lohn' && i.a > 0).map(i => y + '-' + String(i.m).padStart(2, '0'))).filter(m => m >= now).sort();
+  const from = jobs[0] || now, learn = shiftMonth(from, 12), y = latestPlan(s), living = y ? livingCosts(s, y) : [];
+  return { from, learn, exam: shiftMonth(learn, 3), back: shiftMonth(learn, 5), have: 0, rate: 0, pay: 0, own: true, log: {},
+    items: [...living, ...EXAM_COSTS.filter(([id]) => !living.length || !id.startsWith('leben-')).map(([id, n, r]) => ({ id, n, a: 0, r }))] };
+}
+/* In einem Monat zurückgelegt. Buchungen gehen vor, sonst gilt der Eintrag von Hand. */
+function examPaid(s) {
+  const c = examCat(s), by = new Map(Object.entries(s.exam.log).map(([m, a]) => [m, { a, hand: true }]));
+  const tx = new Map(); if (c) for (const t of s.tx) if (catOf(s, t) === c) tx.set(t.d.slice(0, 7), (tx.get(t.d.slice(0, 7)) || 0) - t.a);
+  for (const [m, a] of tx) by.set(m, { a, hand: false });
+  return by;
+}
+function examStatus(s, now = thisMonth()) {
+  const e = s.exam, cost = r => e.items.filter(i => i.r === r).reduce((n, i) => n + i.a, 0), mon = cost(1), once = cost(0), gap = Math.max(0, mon - e.pay), n = gapOf(e.learn, e.back), target = n * gap + once;
+  const by = examPaid(s), total = [...by].reduce((x, [m, p]) => m >= e.from && m <= now ? x + p.a : x, e.have), paid = by.get(now)?.a || 0;
+  const phase = now < e.from ? 'vorher' : now < e.learn ? 'sparen' : now < e.back ? 'lernen' : 'fertig', cur = phase === 'sparen';
+  const future = Math.max(0, gapOf(phase === 'vorher' ? e.from : shiftMonth(now, 1), e.learn)), open = cur ? Math.max(0, e.rate - paid) : 0;
+  const proj = total + open + e.rate * future, short = target - proj, miss = target - total;
+  /* Nötige Sparrate: Was diesen Monat schon überwiesen ist, zählt zur Rate dieses Monats. */
+  let need = 0;
+  if (miss > 0) { need = cur ? (miss + paid) / (future + 1) : future ? miss / future : null; if (cur && need < paid) need = future ? miss / future : null; if (need !== null) need = Math.ceil(need / 1000) * 1000; }
+  const later = short > 0 && e.rate > 0 ? Math.ceil(short / e.rate) : 0, rows = [];
+  let bal = e.have;
+  for (let m = e.from; m < e.back; m = shiftMonth(m, 1)) {
+    const learn = m >= e.learn, plan = learn ? -(gap + (m === e.learn ? once : 0)) : e.rate, p = by.get(m), past = m <= now;
+    if (past) bal += p?.a || 0; if (m === now) bal += learn ? 0 : open; if (!past) bal += plan;
+    rows.push({ m, learn, plan, past, paid: p?.a || 0, hand: !!p?.hand, booked: !!p && !p.hand, bal });
+  }
+  const soll = target - once - gap * (gapOf(e.learn, now) + 1);       // in der Lernzeit: was Ende dieses Monats noch da sein sollte
+  return { mon, once, gap, n, target, total, paid, phase, future, open, proj, short, need, later, rows, soll };
+}
+/* Was die Jahresplanung in den Sparmonaten im Schnitt übrig lässt, ohne die Sparrate selbst und nach Steuerrückstellung */
+function examRoom(s, now = thisMonth()) {
+  const e = s.exam, first = now > e.from ? now : e.from, c = examCat(s);
+  for (const y of Object.keys(s.plans).sort()) {
+    const a = first.slice(0, 4) === y ? +first.slice(5) : first.slice(0, 4) < y ? 1 : 13, last = shiftMonth(e.learn, -1), b = last.slice(0, 4) === y ? +last.slice(5) : last.slice(0, 4) > y ? 12 : 0, p = s.plans[y];
+    if (a > b || !p.items.some(i => i.c === 'lohn' && i.a > 0)) continue;
+    const rows = planMonths(s, y); let free = rows[b - 1].free - (a > 1 ? rows[a - 2].free : p.start - p.tax.s);
+    for (const i of p.items) if (c && i.c === c.id) for (let m = a; m <= b; m++) free += due(i, m);
+    return { y, a, b, per: Math.floor(free / (b - a + 1)) };
+  }
+  return null;
+}
+const examYears = s => Object.keys(s.plans).filter(y => y >= s.exam.from.slice(0, 4) && y <= shiftMonth(s.exam.learn, -1).slice(0, 4)).sort();
+/* Sparrate als Posten in die Jahresplanung. Ist sie einmal dort, folgt sie jeder Änderung am Sparplan. */
+function linkPlan(s, add) {
+  const e = s.exam, linked = Object.values(s.plans).some(p => p.items.some(i => i.id === 'pruefung')); if (!add && !linked) return;
+  for (const p of Object.values(s.plans)) p.items = p.items.filter(i => i.id !== 'pruefung' && !(add && i.c === examCat(s)?.id));
+  if (!e || !e.rate) return;
+  if (!examCat(s)) s.cats.push({ ...NEW_CATS.find(c => c.id === 'pruefung') });
+  const last = shiftMonth(e.learn, -1);
+  for (const y of examYears(s)) s.plans[y].items.push({ id: 'pruefung', n: 'Sparen für die Anwaltsprüfung', c: examCat(s).id, a: e.rate, r: 1, m: e.from.slice(0, 4) === y ? +e.from.slice(5) : 1, e: last.slice(0, 4) === y ? +last.slice(5) : 12 });
+}
+function readExam(x) {
+  if (x === undefined || x === null) return undefined;
+  const mon = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m), sum = a => Number.isSafeInteger(a) && a >= 0, log = x.log ?? {}, seen = new Set();
+  if (![x.from, x.learn, x.exam, x.back].every(mon) || !(x.from < x.learn && x.learn <= x.exam && x.learn < x.back && x.exam <= x.back) || ![x.have, x.rate, x.pay].every(sum) || !Array.isArray(x.items) ||
+    !x.items.every(i => i && typeof i.id === 'string' && !seen.has(i.id) && seen.add(i.id) && typeof i.n === 'string' && sum(i.a) && (i.r === 0 || i.r === 1)) || typeof log !== 'object' || Array.isArray(log) || !Object.entries(log).every(([m, a]) => mon(m) && Number.isSafeInteger(a)))
+    throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
+  return { from: x.from, learn: x.learn, exam: x.exam, back: x.back, have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
+}
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
     o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
@@ -388,10 +471,11 @@ function checkState(o) {
     (q.tax === undefined || (q.tax && whole(q.tax.a) && q.tax.a >= 0 && month(q.tax.m) && whole(q.tax.s) && q.tax.s >= 0)));
   const worth = ok && o.worth || {}, worthOk = ['bank', 'inv'].every(k => worth[k] === undefined || (worth[k] && whole(worth[k].a) && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(worth[k].d)));
   if (!plansOk || !worthOk) throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
+  const exam = readExam(o.exam);
   const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
-  return { v: DATA_V, tx, worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
+  return { v: DATA_V, tx, ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
     plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
     cats: withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })), o.v) };
 }

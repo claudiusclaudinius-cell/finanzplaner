@@ -80,7 +80,7 @@ section > .row { margin-top: 14px; }
 .head .grow { flex: 1; min-width: 0; }
 .head .line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .head .name { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.head .line .num { white-space: normal; }
+.head .line .num { flex: none; max-width: 75%; white-space: normal; }
 .head .grow > .name { display: inline-block; max-width: 100%; vertical-align: bottom; }
 .head .icon { color: var(--accent); }
 .head[aria-expanded=true] .icon { transform: rotate(180deg); }

@@ -32,7 +32,6 @@ seite = fertig('''<link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Finanzplaner">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 ''', f"connect-src {server['url'] if server else chr(39) + 'none' + chr(39)}; manifest-src 'self'; worker-src 'self'; img-src 'self'", lies('start.js'), lies('abgleich.js').replace('/*SERVER*/', json.dumps(server)))
 (w / 'index.html').write_text(seite, encoding='utf-8')
 bilder = [(q / f'symbol-{n}.png').read_bytes() for n in (180, 512)]

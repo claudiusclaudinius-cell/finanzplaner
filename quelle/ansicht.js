@@ -56,6 +56,8 @@ WIDE.addEventListener('change', () => render());
 function shortImport() { const b = importButton()[0]; b.className = 'btn last'; b.setAttribute('aria-label', 'Import: Kontoauszug importieren'); b.querySelector('b').textContent = 'Import'; return b; }
 const QUICK = ['start', 'monat', 'pruefung', 'buchungen'];
 const TOUCH = matchMedia('(any-pointer: coarse)').matches;
+/* Vom Home-Bildschirm geöffnet */
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) document.documentElement.classList.add('app');
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;
@@ -175,11 +177,11 @@ function render() {
   const item = id => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), TABS.find(t => t[0] === id)[1]);
   const quick = (id, label, symbol, on, onclick, more) => h('button', { type: 'button', 'data-k': 'tab-' + id, 'aria-current': on ? 'page' : undefined, onclick, ...more }, h('i', {}, icon(symbol)), label);
   const step = (n, label, k) => h('button', { type: 'button', class: 'round', 'aria-label': label, 'data-k': k, onclick: () => v.period[1](n) }, icon(n < 0 ? 'left' : 'right'));
-  const next = h('div', { id: 'app', class: wide ? 'wide' : '' },
+  const next = h('div', { id: 'app', class: wide ? 'wide' : '' }, h('div', { class: 'band', 'aria-hidden': 'true' }),
     h('div', { class: 'page', 'data-k': 'page' }, h('header', { inert: off }, h('div', { class: 'wrap' },
       h('div', { class: 'bar' + (v.period ? ' period' : '') }, v.period ? [step(-1, 'Zurück', 'prev'), h('h1', { 'aria-label': title + ', ' + v.period[0] }, v.period[0]), step(1, 'Weiter', 'next')] : h('h1', {}, title),
-        !wide && fetchable && !v.imports && shortImport()),
-      h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, bigNum(v.number)), v.sub && (Array.isArray(v.sub) ? figures(v.sub) : h('p', { 'data-k': 'sub' }, v.sub)), v.meter !== undefined && bar(v.meter, false, 'Anteil des Zielbetrags'), v.foot && h('p', { class: 'foot', 'data-k': 'foot' }, v.foot))),
+        !wide && fetchable && shortImport()),
+      v.label && h('p', { class: 'label', 'data-k': 'label' }, v.label), h('p', { class: 'main-num' + (v.word ? ' word' : ''), 'data-k': 'number' }, bigNum(v.number)), v.sub && (Array.isArray(v.sub) ? figures(v.sub) : h('p', { 'data-k': 'sub' }, v.sub)), v.meter !== undefined && bar(v.meter, false, 'Anteil des Zielbetrags'), v.foot && h('p', { class: 'foot', 'data-k': 'foot' }, v.foot))),
     h('main', { inert: off, tabindex: '-1', class: ui.opening ? 'opening' : '' }, h('div', { class: 'wrap' },
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
       demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'start' }); }))),
@@ -238,7 +240,7 @@ function takeImport(p, { res, fresh, known, doubt, dates }) {
   navigator.storage?.persist?.().catch(() => {});
   if (p.both) okayPairs(doubt.map(z => [z.old.i, id].sort().join(' ')));       // bewusst gespeichert, also nicht nochmals nachfragen
   dropOpen(); jump();
-  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}. Der Auszug reicht vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, mit Eingängen von ${sum(a => Math.max(a, 0))} und Ausgängen von ${sum(a => Math.max(-a, 0))}.${res.balance ? ' Der Schlusssaldo stimmt.' : ''}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''} Rückgängig machen kannst du den Import unter «Einstellungen».` });
+  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}.${res.balance ? ' Der Schlusssaldo stimmt.' : ` ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, Eingänge ${sum(a => Math.max(a, 0))}, Ausgänge ${sum(a => Math.max(-a, 0))}.`}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''}` });
   return null;
 }
 const pairList = list => [h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(neu.d)}, ${exact(neu.a, true)}`), h('p', { class: 'side any' }, 'Vorhanden: ' + (old.t || 'Ohne Text')), h('p', { class: 'side any' }, 'Im Auszug: ' + (neu.t || 'Ohne Text'))))),

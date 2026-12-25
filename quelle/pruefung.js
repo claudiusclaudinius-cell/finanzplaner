@@ -15,7 +15,7 @@ function viewExam() {
 }
 function viewExamStart() {
   const y = latestPlan(S);
-  return { key: 'pruefung-neu', label: 'Sparen für die', number: 'Anwaltsprüfung', word: true, sub: 'Ausrechnen, was du brauchst, und Monat für Monat darauf sparen.', body: h('section', {}, h('h2', {}, 'Noch kein Sparplan'),
+  return { key: 'pruefung-neu', number: 'Sparplan', word: true, sub: 'Für die Anwaltsprüfung', body: h('section', {}, h('h2', {}, 'Noch kein Sparplan'),
     h('p', {}, `Du trägst ein, was die Lernzeit kostet und wann sie beginnt. Die App rechnet aus, wie viel du pro Monat zurücklegen musst, und zeigt dir danach, ob du auf Kurs bist.${y ? ` Die Lebenskosten übernimmt sie als Vorschlag aus deiner Planung ${y}.` : ''}`),
     h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async step => { await step(1); S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Die Termine sind nur Annahmen, passe sie zuerst an. Trag danach die Kosten ein und wechsle zu «Übersicht».' }); }, true, broken))) };
 }

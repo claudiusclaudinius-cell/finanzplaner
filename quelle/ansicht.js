@@ -58,6 +58,14 @@ const QUICK = ['start', 'monat', 'pruefung', 'buchungen'];
 const TOUCH = matchMedia('(any-pointer: coarse)').matches;
 /* Vom Home-Bildschirm geöffnet */
 if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) document.documentElement.classList.add('app');
+/* Liegt unter der App ein Streifen des Systems (siehe stil.css), ist der Home-Balken schon dort: Dann braucht die Leiste keinen eigenen Abstand mehr. Beginnt die Seite erst unter der Statusleiste (Abstand oben 0), fehlt unten nichts. */
+function stripBelow(top) { const miss = screen.height - innerHeight; return innerHeight > innerWidth && top >= 20 && Math.abs(miss - top) <= 4; }
+function fitBottom() {
+  const root = document.documentElement, p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top)'; root.append(p);
+  const top = parseFloat(getComputedStyle(p).paddingTop) || 0; p.remove();
+  if (stripBelow(top)) root.style.setProperty('--under', '0px'); else root.style.removeProperty('--under');
+}
+if (TOUCH && document.documentElement.classList.contains('app')) { fitBottom(); window.addEventListener('resize', fitBottom); }
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;

@@ -65,6 +65,6 @@ function tripTx({ t }, info) {
 /* Welche Kategorien fallen zuhause laufend an? */
 function usualCard(info, i) {
   const by = info.perDay, sum = by && [...by.values()].reduce((n, a) => n + a, 0);
-  return fold('u-alltag', i, [line('Pro Tag', by ? chf(sum) : 'Noch offen'), h('span', { class: 'side' }, 'Durchschnitt zuhause')], () => [h('p', { class: 'side' }, 'Letztes halbes Jahr ohne Reisetage. Diese Kategorien zählen:'),
+  return fold('u-alltag', i, [line('Pro Tag', by ? chf(sum) : 'Noch offen'), h('span', { class: 'side' }, 'Durchschnitt zuhause')], () => [h('p', { class: 'side' }, info.byRef ? `${monthSpan(refOf(S).from, refOf(S).to)}, ohne Reisetage. Diese Kategorien zählen:` : 'Letztes halbes Jahr ohne Reisetage. Diese Kategorien zählen:'), info.byRef && refLink('ref-link'),
     h('div', {}, homeCats(S).map(c => toggle('uh-' + c.id, by?.has(c.id) ? `${c.n}, ${exact(Math.round(by.get(c.id)))}` : c.n, isHome(S, c), v => commit('uh-st', () => { if (v === HOME.includes(c.id)) delete S.home[c.id]; else S.home[c.id] = v; })))), h('div', {}, status('uh-st'))]);
 }

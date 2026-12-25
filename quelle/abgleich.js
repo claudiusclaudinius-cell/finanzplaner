@@ -53,6 +53,7 @@ function flatten(s) {
   for (const t of s.tx) put('t:' + t.id, t);
   for (const { tx, ...t } of s.trips) { put('u:' + t.id, t); for (const [k, on] of Object.entries(tx)) put(`u:${t.id}:${k}`, on); }
   for (const [k, on] of Object.entries(s.home)) put('h:' + k, on);
+  if (s.ref) put('z:ref', s.ref);
   for (const [y, p] of Object.entries(s.plans)) { put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); put(`p:${y}:tax`, p.tax); for (const i of p.items) put(`p:${y}:item:${i.id}`, i); }
   if (s.exam) {
     const { from, learn, exam, back, items, log, ...rest } = s.exam;
@@ -67,6 +68,7 @@ function unflatten(m) {
   for (const [k, raw] of m) {
     const v = JSON.parse(raw);
     if (k[0] === 'e') { const [, what, id] = k.split(':'); if (what === 'zeit') Object.assign(e, v); else if (what === 'kosten') e.items.push(v); else if (what === 'monat') e.log[id] = v; else e[what] = v; continue; }
+    if (k[0] === 'z') { s.ref = v; continue; }
     if (k[0] === 'h') { s.home[k.slice(2)] = v; continue; }
     if (k[0] === 'u') { const [, id, ...tx] = k.split(':'); if (tx.length) links.push([id, tx.join(':'), v]); else s.trips.push({ ...v, tx: {} }); continue; }
     if (k[0] === 'w') { s.worth[k.slice(2)] = v; continue; }

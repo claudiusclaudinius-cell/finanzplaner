@@ -33,7 +33,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 7;                                         // 7: Reisen
+const DATA_V = 8;                                         // 7: Reisen, 8: Referenzzeitraum
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -374,16 +374,57 @@ function basisMonths(s) {
   const all = []; for (let m = ms[0]; m <= ms.at(-1); m = shiftMonth(m, 1)) all.push(m);
   return (all.length > 2 ? all.slice(1, -1) : all).slice(-12);      // erster und letzter Monat sind oft unvollständig
 }
+/* ---------- Referenzzeitraum: Diese Monate zeigen, was im Alltag üblich ist ----------
+   s.ref = { from, to } steht nur in den Daten, wenn er von der Voreinstellung abweicht. Es zählen nur vollständig importierte Monate.
+   Gibt es davon noch keine, rechnet die App wie ohne Referenz mit den Monaten davor. */
+const REF = { from: '2026-07', to: '2026-12' }, REF_MAX = 36;
+const refOf = s => s.ref || REF;
+const refDays = s => { const { from, to } = refOf(s); return [from + '-01', spanOf('monat', to)[1]]; };
+const firstDay = s => s.tx.reduce((m, t) => t.d < m ? t.d : m, '9999');
+/* Am Anfang und am Ende eines Zeitraums gibt es oft ein paar Tage keine Buchung, er gilt trotzdem als vollständig */
+const isWhole = (first, till, [a, b], week) => first <= (week ? a : addDays(a, 4)) && today() > b && till >= addDays(b, week ? -2 : -3);
+function refMonths(s) {
+  const { from, to } = refOf(s), first = firstDay(s), till = dataTill(s), have = new Set(s.tx.map(t => t.d.slice(0, 7))), out = [];
+  for (let m = from; m <= to; m = shiftMonth(m, 1)) if (have.has(m) && isWhole(first, till, spanOf('monat', m))) out.push(m);
+  return out;
+}
+const refCat = c => isDaily(c) || c.id === OPEN;
+function setRef(s, from, to) { if (from === REF.from && to === REF.to) delete s.ref; else s.ref = { from, to }; }
+/* Üblicher Betrag pro Monat je Alltagskategorie, gerundet auf 5 Franken. Reisen gehören nicht dazu. */
+function refDaily(s) {
+  const months = refMonths(s), trips = tripInfo(s), per = months.map(m => sums(s, m, trips)), rows = [];
+  if (months.length) for (const c of s.cats) if (refCat(c) && c !== travelCat(s)) { const a = Math.round(per.reduce((n, x) => n - x.by.get(c.id), 0) / months.length / 500) * 500; if (a > 0) rows.push({ c, a }); }
+  return { months, rows };
+}
+/* Wo weichen schon eingetragene Beträge vom Referenzzeitraum ab? put trägt den neuen Betrag ein, fehlt es, sind es mehrere Posten. */
+const refFar = (now, a) => Math.abs(now - a) >= 2000 && Math.abs(now - a) >= now * 0.1;
+function planGaps(s, y) {
+  const p = s.plans[y]; if (y + '-12' <= refOf(s).to) return [];
+  return refDaily(s).rows.map(({ c, a }) => {
+    const own = p.items.filter(i => i.c === c.id && !JOB_ITEMS.includes(i.n)), used = own.filter(i => i.a > 0), i = used[0] || own[0], monthly = used.length === 1 && i.r === 1;
+    const now = monthly ? i.a : Math.round(used.reduce((n, z) => n + yearSum(z), 0) / 12);
+    return { id: c.id, n: c.id === OPEN ? 'Übriges' : c.n, now, a, put: used.length > 1 ? null : () => { if (!i) p.items.push({ id: uid(), n: c.id === OPEN ? 'Übriges' : c.n, c: c.id, a, r: 1, m: 1, e: 12 }); else Object.assign(i, monthly ? { a } : { a, r: 1, m: 1, e: 12 }); } };
+  }).filter(g => refFar(g.now, g.a));
+}
+function examGaps(s) {
+  const by = new Map();
+  for (const { c, a } of refDaily(s).rows) { const find = id => s.exam.items.find(i => i.r === 1 && i.id === id), i = find('leben-' + c.id) || find('leben-alltag'); if (i) by.set(i, (by.get(i) || 0) + a); }
+  return [...by].map(([i, a]) => ({ id: i.id, n: i.n, now: i.a, a, put: () => { i.a = a; } })).filter(g => refFar(g.now, g.a));
+}
+/* Vorschlag für die Planung: Alltag aus dem Referenzzeitraum, Einnahmen und Fixkosten aus den letzten zwölf Monaten, damit Jahresrechnungen nicht fehlen */
 function suggest(s) {
-  const months = basisMonths(s), n = months.length, out = [];
-  if (!n) return out;
-  const trips = tripInfo(s), per = months.map(m => sums(s, m, trips)), round = v => Math.round(v / 500) * 500;
+  const recent = basisMonths(s), ref = refMonths(s), out = [];
+  if (!recent.length) return out;
+  const trips = tripInfo(s), memo = new Map(), round = v => Math.round(v / 500) * 500;
+  const month = m => { if (!memo.has(m)) memo.set(m, sums(s, m, trips)); return memo.get(m); };
   const add = (name, c, a, r, m) => { if (round(a) > 0) out.push({ n: name, c, a: round(a), r, m, e: 12 }); };
   for (const c of s.cats) {
     if (c.k === 'neutral' || (s.exam && c === examCat(s))) continue;      // die Sparrate kommt aus dem Sparplan
-    const v = per.map(x => Math.max(0, x.by.get(c.id) * (c.k === 'ein' ? 1 : -1))), used = v.filter(x => x > 0).length;
+    const fromRef = ref.length > 0 && refCat(c), months = fromRef ? ref : recent, n = months.length;
+    const v = months.map(m => Math.max(0, month(m).by.get(c.id) * (c.k === 'ein' ? 1 : -1))), used = v.filter(x => x > 0).length;
     const name = c.id === OPEN ? 'Übriges' : c.n;
-    if (n >= 6 && used * 3 <= n) { v.forEach((x, i) => add(name, c.id, x, 12, +months[i].slice(5))); continue; }
+    if (fromRef && n < 12 && c !== travelCat(s)) { add(name, c.id, months.reduce((z, m) => z - month(m).by.get(c.id), 0) / n, 1, 1); continue; }      // ein echter Durchschnitt, auch wenn etwas selten vorkam
+    if (n >= (fromRef ? 3 : 6) && used * 3 <= n) { v.forEach((x, i) => add(name, c.id, x, 12, +months[i].slice(5))); continue; }
     const mid = [...v].sort((a, b) => a - b)[n >> 1], top = Math.max(...v);
     if (c.k === 'ein' && n >= 6 && mid > 0 && top > 1.6 * mid) { add(name, c.id, mid, 1, 1); add(name + ', Sonderzahlung', c.id, top - mid, 12, +months[v.indexOf(top)].slice(5)); }
     else add(name, c.id, v.reduce((a, b) => a + b, 0) / n, 1, 1);
@@ -511,7 +552,7 @@ function readExam(x) {
 /* ---------- Reisen: üblicher Alltag und Mehrkosten ----------
    s.trips: from bis to = Reisetage, left = Restguthaben nach der Reise, tx = von Hand zugeordnete (true) oder ausgeschlossene (false) Buchungen.
    Kosten = Buchungen der Kategorie «Reisen» in dieser Zeit und bis 7 Tage davor, plus Rest der letzten Reise, minus Restguthaben.
-   Üblicher Alltag = Tagesdurchschnitt der Tage zuhause × Reisetage, minus was in dieser Zeit ohnehin für den Alltag gebucht wurde. Der Rest der Kosten sind Mehrkosten.
+   Üblicher Alltag = Tagesdurchschnitt der Tage zuhause im Referenzzeitraum × Reisetage, minus was in dieser Zeit ohnehin für den Alltag gebucht wurde. Der Rest der Kosten sind Mehrkosten.
    moves sind reine Rechengrössen: Sie verschieben den üblichen Alltag von «Reisen» in die Alltagskategorien. Die Buchungen bleiben, wie sie sind. */
 const HOME = ['lebensmittel', 'restaurant', 'verkehr', 'freizeit', 'bargeld'];
 const travelCat = s => { const c = ownCat(s.cats, 'reisen'); return c?.k === 'aus' ? c : null; };
@@ -541,8 +582,9 @@ function tripInfo(s, tag = new Map()) {
     for (let d = from < first ? first : from; d <= to && d <= till; d = addDays(d, 1)) if (!dayOf.has(d) && months.has(d.slice(0, 7))) { n++; for (const [k, a] of spent.get(d) || []) by.set(k, by.get(k) + a); }
     return { n, by: new Map([...by].map(([k, a]) => [k, Math.max(0, a / Math.max(1, n))])) };
   };
-  /* Ein halbes Jahr vor der Reise. Gibt es davor kaum Buchungen, zählt auch die Zeit danach. */
-  const usual = (from, to) => { const y = from <= till ? addDays(from, -1) : till, x = addDays(y, -179), a = average(x, y), b = a.n >= 28 ? a : average(x, addDays(to, 180)); return b.n >= 14 ? b.by : null; };
+  /* Zuerst gilt der Referenzzeitraum. Fehlen dort Buchungen: ein halbes Jahr vor der Reise. Gibt es davor kaum Buchungen, zählt auch die Zeit danach. */
+  const norm = average(...refDays(s)), byRef = norm.n >= 14;
+  const usual = (from, to) => { if (byRef) return norm.by; const y = from <= till ? addDays(from, -1) : till, x = addDays(y, -179), a = average(x, y), b = a.n >= 28 ? a : average(x, addDays(to, 180)); return b.n >= 14 ? b.by : null; };
   let carry = 0;
   for (const x of list) {
     const { t } = x, past = x.days.filter(d => d <= now), by = past.length ? usual(t.from, t.to) : null;
@@ -559,7 +601,7 @@ function tripInfo(s, tag = new Map()) {
     for (const p of [...x.tx.filter(z => z.a < 0).map(z => ({ d: z.d, v: -z.a })), { d: t.from, v: carry }].sort((p, q) => q.d.localeCompare(p.d))) { const v = Math.min(cut, p.v); if (v) moves.push({ d: p.d, c: cat.id, a: v }); cut -= v; }
     carry = x.left;
   }
-  const info = { cat, list, moves, owner, perDay: usual(addDays(till, 1), till) };
+  const info = { cat, list, moves, owner, byRef, perDay: usual(addDays(till, 1), till) };
   tag.set('reisen', info); return info;
 }
 function readTrips(list) {
@@ -571,7 +613,7 @@ function readTrips(list) {
 }
 
 /* ---------- Rückblick: ein Monat oder eine Woche, verglichen mit dem Rahmen ----------
-   Rahmen einer Kategorie = Budget. Wo keines steht, der eigene Durchschnitt der Monate oder Wochen davor.
+   Rahmen einer Kategorie = Budget. Wo keines steht, der eigene Durchschnitt im Referenzzeitraum, ohne den betrachteten Monat oder die Woche selbst.
    Verglichen wird nur der Alltag. Fixkosten lassen sich von Monat zu Monat kaum beeinflussen. */
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const weekOf = d => addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));      // Montag dieser Woche
@@ -581,14 +623,16 @@ const spanOf = (scope, key) => scope === 'woche' ? [key, addDays(key, 6)] : [key
 const shiftSpan = (scope, key, n) => scope === 'woche' ? addDays(key, 7 * n) : shiftMonth(key, n);
 /* tag merkt sich Kategorien und Reisen über mehrere Aufrufe während desselben Zeichnens. Sobald Reisen erfasst sind, stehen sie getrennt vom Alltag. */
 function review(s, scope, key, tag = new Map()) {
-  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = s.tx.reduce((m, t) => t.d < m ? t.d : m, '9999'), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); }, trips = tripInfo(s, tag), travel = travelCat(s);
+  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = firstDay(s), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); }, trips = tripInfo(s, tag), travel = travelCat(s);
   /* Am Ende eines Zeitraums gibt es oft ein paar Tage keine Buchung, er gilt trotzdem als vollständig */
   const done = today() > b && till >= addDays(b, week ? -2 : -3);
   const part = ([x, y]) => { const by = new Map(), est = new Map(); let n = 0, fixed = 0, away = 0, loose = 0; for (const t of s.tx) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (c === travel && !trips?.owner.has(t)) loose -= t.a; if (c === travel && trips) away -= t.a; else if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; }
     for (const m of trips?.moves || []) if (m.d >= x && m.d <= y && m.d <= till) { if (m.c === trips.cat.id) away -= m.a; else { n++; est.set(m.c, (est.get(m.c) || 0) - m.a); } }
     return { by, est, n, fixed, away, loose }; };
-  const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), all = (p, c) => sum(p.by.get(c.id)) + (p.est.get(c.id) || 0), refs = [];
-  for (let i = 1; i <= (week ? 8 : 6); i++) { const k = shiftSpan(scope, key, -i), [x, y] = spanOf(scope, k); if (first > (week ? x : addDays(x, 4))) break; const p = part([x, y]); if (p.n) refs.push(p); }
+  const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), all = (p, c) => sum(p.by.get(c.id)) + (p.est.get(c.id) || 0), prior = [], fixed = [], [ra, rb] = refDays(s);
+  for (let i = 1; i <= (week ? 8 : 6); i++) { const k = shiftSpan(scope, key, -i), [x, y] = spanOf(scope, k); if (first > (week ? x : addDays(x, 4))) break; const p = part([x, y]); if (p.n) prior.push(p); }
+  for (let k = week ? weekOf(addDays(ra, 6)) : ra.slice(0, 7); spanOf(scope, k)[1] <= rb; k = shiftSpan(scope, k, 1)) { if (k === key || !isWhole(first, till, spanOf(scope, k), week)) continue; const p = part(spanOf(scope, k)); if (p.n) fixed.push({ ...p, k }); }
+  const byRef = fixed.length >= (week ? 2 : 1), refs = byRef ? fixed : prior;
   const known = refs.length >= (week ? 2 : 1), m = a.slice(0, 7), pb = planBudget(s, m), items = pb ? s.plans[m.slice(0, 4)].items : [], days = daysIn(m.slice(0, 4), +m.slice(5));
   /* Für eine Woche zählt vom Budget nur, was jeden Monat anfällt */
   const budget = c => !week ? (pb ? pb.get(c.id) || 0 : c.b) : Math.round((pb ? items.filter(i => i.c === c.id && i.r === 1).reduce((n, i) => n + due(i, +m.slice(5)), 0) : c.b) * 7 / days);
@@ -596,13 +640,13 @@ function review(s, scope, key, tag = new Map()) {
   for (const c of s.cats.filter(c => isDaily(c) && !(trips && c === travel))) {
     const tx = (now.by.get(c.id) || []).sort((p, q) => p.a - q.a), est = now.est.get(c.id) || 0, spent = sum(tx) + est, set = budget(c), usual = known ? Math.max(0, Math.round(mean(r => all(r, c)))) : null, full = refs.filter(r => !r.est.get(c.id)), yard = set || usual;
     if (!tx.length && !est && !yard) continue;
-    let streak = 0; if (set) for (const r of refs) { if (all(r, c) > set * 1.1) streak++; else break; }
+    let streak = 0; if (set) for (const r of prior) { if (all(r, c) > set * 1.1) streak++; else break; }
     rows.push({ c, tx, est, spent, yard, set: set > 0, diff: yard === null ? 0 : spent - yard, streak, n: tx.length, usualN: known && full.length ? full.reduce((n, r) => n + (r.by.get(c.id) || []).length, 0) / full.length : 0, usual });
   }
   const over = r => r.yard !== null && r.diff >= min && r.diff >= r.yard * 0.1, spent = rows.reduce((n, r) => n + r.spent, 0), comparable = rows.some(r => r.yard !== null), frame = rows.reduce((n, r) => n + (r.yard || 0), 0);
   const worse = rows.filter(over).sort((p, q) => q.diff - p.diff), better = done ? rows.filter(r => r.yard && -r.diff >= min && -r.diff >= r.yard * 0.1).sort((p, q) => p.diff - q.diff) : [];
   return { scope, key, a, b, done, till, min, rows, worse, better, spent, frame, comparable, diff: spent - frame, fixed: now.fixed, n: now.n, away: now.away, loose: now.loose, split: !!trips,
-    trips: (trips?.list || []).filter(x => (x.t.from <= b && x.t.to >= a) || x.tx.some(t => t.d >= a && t.d <= b)), refs: refs.length, budgets: rows.some(r => r.set), usuals: rows.some(r => !r.set && r.yard !== null) };
+    trips: (trips?.list || []).filter(x => (x.t.from <= b && x.t.to >= a) || x.tx.some(t => t.d >= a && t.d <= b)), refs: refs.length, ref: byRef ? { from: fixed[0].k, to: fixed.at(-1).k, inside: fixed[0].k < key && key < fixed.at(-1).k } : null, budgets: rows.some(r => r.set), usuals: rows.some(r => !r.set && r.yard !== null) };
 }
 /* Letzter vollständig importierter Monat oder letzte vollständige Woche */
 function lastDone(s, scope, tag) {
@@ -628,7 +672,7 @@ function places(tx) {
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6, 7].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6, 7, 8].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
     o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
@@ -639,10 +683,11 @@ function checkState(o) {
   const worth = ok && o.worth || {}, worthOk = ['bank', 'inv'].every(k => worth[k] === undefined || (worth[k] && whole(worth[k].a) && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(worth[k].d)));
   if (!plansOk || !worthOk) throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
   const exam = readExam(o.exam), trips = readTrips(o.trips), home = Object.fromEntries(Object.entries(o.home || {}).filter(([, on]) => typeof on === 'boolean'));
+  const isMonth = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m), r = o.ref, span = r && isMonth(r.from) && isMonth(r.to) && r.from <= r.to && gapOf(r.from, r.to) < REF_MAX && (r.from !== REF.from || r.to !== REF.to) ? { from: r.from, to: r.to } : null;
   const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
-  return { v: DATA_V, tx, trips, home, ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
+  return { v: DATA_V, tx, trips, home, ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
     plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
     cats: withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })), o.v) };
 }

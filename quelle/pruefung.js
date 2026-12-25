@@ -89,7 +89,7 @@ function examMonth(r, i, title) {
 
 /* Teil 2: Was kostet die Lernzeit? */
 function examNeed(e, x) {
-  const y = latestPlan(S), wage = z => S.plans[z].items.filter(i => i.c === 'lohn' && i.r === 1 && i.e === 12).reduce((n, i) => n + i.a, 0), wy = Object.keys(S.plans).filter(z => wage(z) > 0).sort().at(-1), wages = wy ? wage(wy) : 0, now = thisMonth(), low = e.from < now ? e.from : now;
+  const y = latestPlan(S), wage = z => S.plans[z].items.filter(i => i.c === 'lohn' && i.r === 1 && i.e === 12).reduce((n, i) => n + i.a, 0), wy = Object.keys(S.plans).filter(z => wage(z) > 0).sort().at(-1), wages = wy ? wage(wy) : 0, now = thisMonth(), low = e.from < now ? e.from : now, gaps = examGaps(S);
   const group = (r, title, text) => h('section', { 'data-k': 'eg-' + r }, h('h2', {}, title), h('p', { class: 'side' }, text), h('div', { class: 'list' }, e.items.filter(i => i.r === r).map((i, n) => fold('ei-' + i.id, n, line(i.n || 'Neuer Posten', i.a ? chf(i.a) : 'Betrag fehlt'), () => [
     h('div', { class: 'fields' }, field('en-' + i.id, 'Bezeichnung', i.n, v => { i.n = tidy(v); }), amountField('ea-' + i.id, r ? 'Betrag pro Monat' : 'Betrag', i.a, v => { i.a = v; })),
     plainBtn('ed-' + i.id, 'Posten entfernen', () => { e.items = e.items.filter(z => z !== i); if (save()) ok('eg-' + r, 'Entfernt'); settle({ open: '' }); }, 'link')]))),
@@ -104,6 +104,7 @@ function examNeed(e, x) {
     group(1, 'Jeden Monat', `Was du in der Lernzeit zum Leben brauchst.${y ? '' : ' Hast du eine Jahresplanung, kann die App die Beträge daraus übernehmen.'}`),
     y && h('section', { 'data-k': 'aus-plan', style: 'margin-top:14px' }, sure('leben', `Lebenskosten aus Planung ${y} übernehmen`, `Die Lebenskosten durch die Beträge aus der Planung ${y} ersetzen? Ohne Steuern, Umzug, Arbeitsweg und Mittagessen bei der Arbeit. Eigene Posten bleiben.`, 'Übernehmen', () => {
       e.items = [...livingCosts(S, y), ...e.items.filter(i => !i.id.startsWith('leben-'))]; if (save()) ok('leben', 'Übernommen'); settle({ open: '' }); })),
+    gaps.length > 0 && h('section', { 'data-k': 'aus-ref', style: 'margin-top:14px' }, h('div', { class: 'list' }, refCard('e-ref', 0, gaps))), h('div', {}, status('ref-done')),
     group(0, 'Einmalig', 'Rund um die Prüfung. Die Steuerrechnung für dein letztes Arbeitsjahr kommt oft erst in der Lernzeit. Trag sie hier ein, falls deine Rückstellung nicht reicht.'),
     h('section', { 'data-k': 'summe' }, h('h2', {}, 'Zielbetrag'), h('div', { class: 'card pad in' }, pairs([['Lebenskosten pro Monat', exact(x.mon)], e.pay > 0 && ['Lohn pro Monat', exact(-e.pay)], [`Fehlt pro Monat, während ${x.n === 1 ? 'eines Monats' : x.n + ' Monaten'}`, exact(x.gap)], ['Für die ganze Lernzeit', exact(x.gap * x.n)], ['Einmalige Kosten', exact(x.once)], ['Zielbetrag', exact(x.target), 'sum']])),
       h('div', { class: 'row' }, plainBtn('zum-sparplan', 'Zur Übersicht', () => go({ exam: 'stand' }), 'btn main')))];

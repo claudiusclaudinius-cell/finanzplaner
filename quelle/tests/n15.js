@@ -39,7 +39,7 @@ A.deepEqual(r.rev,[90000,0,0,false,1,true]);A.deepEqual(r.wk,[21000,14000,1,true
 A.deepEqual(r.flug,[180000,180000,42000,0,42000,138000]);A.deepEqual(r.konto,[180000,180000,42000,10000,32000,148000]);A.deepEqual(r.rest,[180000,160000,42000,10000,32000,128000]);A.equal(r.sum,-(16*3000+42000));
 A.deepEqual(r.b,[20000,30000,30000,9000,9000,0,30000].map((v,i)=>i===3?r.b[3]:i>3?r.b[i]:v));A.deepEqual(r.viel[0],0);A.deepEqual(r.klein,[5000,5000,42000,0,5000,0]);A.deepEqual(r.null,r.null.map(()=>0));
 A.deepEqual(r.aus,[0,0,42000,0,0,0]);A.deepEqual(r.plan,[0,30000,null,30000]);A.deepEqual(r.lauf,[2,5263]);A.deepEqual(r.wenig,[null,5000]);A.deepEqual(r.wahl.slice(2),[28000,0,28000,122000]);A.deepEqual([r.ohne,r.ohne2],[null,0]);
-A(r.rt&&r.tx);A.deepEqual(r.v6,[7,0,true,true,true]);A.equal(r.bad,6);
+A(r.rt&&r.tx);A.deepEqual(r.v6,[8,0,true,true,true]);A.equal(r.bad,6);
 // Bedienung
 await S(()=>{base();save();go({tab:'monat',scope:'monat',month:'2026-10'})});A(/Warst du auf Reisen/.test(await body()));await k('h-reise-neu').click();await w(50);A(/Neue Reise/.test(await body()));
 await k('reise-ok').click();await w(60);A(/Bitte ein Datum/.test(await body()));await k('reise-n').fill('Lissabon');await k('reise-von').fill('2026-11-14');await k('reise-bis').fill('2026-11-01');await k('reise-ok').click();await w(60);A(/liegt vor dem ersten/.test(await body()));

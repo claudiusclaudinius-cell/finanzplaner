@@ -49,7 +49,7 @@ let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
 const $k = k => [...document.querySelectorAll('[data-k]')].find(e => e.dataset.k === k);
 const set = o => { Object.assign(ui, o); render(); };
-const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
+const TOUCH = matchMedia('(any-pointer: coarse)').matches;
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;
@@ -69,12 +69,17 @@ function commit(k, fn) {
   ui.opening = false;
   try { fn(); if (save() || demo) ok(k, demo ? 'Übernommen, Beispiel wird nicht gespeichert' : 'Gespeichert'); render(); } catch (e) { fail(e, k); }
 }
-/* Knopf mit Füllbalken: Der Balken folgt den echten Arbeitsschritten, ein zweiter Klick löst nichts aus. */
+/* Knopf mit Füllbalken: Der Balken rückt vor, solange gearbeitet wird, und füllt sich ganz, sobald es geschafft ist. Ein zweiter Klick löst nichts aus.
+   Arbeiten, nach denen der Knopf verschwindet, rufen vorher selbst step(1) auf, damit der volle Balken noch zu sehen ist. */
+const FULL = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300;
 async function run(k, fn) {
   if (ui.busy) return;
-  ui.busy = { k, p: 0.1 }; ui.done = ui.err = null; render(); await tick();
-  try { const text = await fn(async p => { if (ui.busy) ui.busy.p = p; render(); await tick(); }); ui.busy = null; if (text) ok(k, text); render(); }
+  const me = ui.busy = { k, p: 0.1 }; ui.done = ui.err = null; render(); await tick();
+  const creep = setInterval(() => { if (me.p >= 0.9) return; me.p += (0.9 - me.p) * 0.15; $k(k)?.querySelector('.fill')?.style.setProperty('--p', me.p); }, 160);
+  const step = async p => { if (ui.busy !== me || me.p === 1) return; me.p = Math.max(me.p, p); render(); await (p === 1 ? new Promise(r => setTimeout(r, FULL)) : tick()); };
+  try { const text = await fn(step); if (text) await step(1); ui.busy = null; if (text) ok(k, text); render(); }
   catch (e) { ui.busy = null; fail(e, k); }
+  finally { clearInterval(creep); }
 }
 window.addEventListener('storage', e => { if (e.key !== KEY || demo) return; try { S = e.newValue ? checkState(JSON.parse(e.newValue)) : emptyState(); lastRaw = e.newValue; render(); } catch { load(); render(); } });
 for (const [on, ev] of [[document, 'visibilitychange'], [window, 'pageshow'], [window, 'focus']]) on.addEventListener(ev, () => { if (document.visibilityState === 'visible' && !ui.busy && refresh()) render(); });
@@ -227,7 +232,7 @@ function viewPreview() {
       res.balance === true && h('p', { style: 'margin-top:14px' }, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben genau den Schlusssaldo.'),
       res.balance === false && h('p', { class: 'warn', style: 'margin-top:14px' }, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben nicht den Schlusssaldo. Es könnten Buchungen fehlen.'),
       similar > 0 && h('p', { class: 'warn', style: 'margin-top:14px' }, `Gleiches Datum und gleicher Betrag wie eine vorhandene Buchung, aber anderer Text: ${similar}. Das passiert, wenn derselbe Zeitraum einmal als CSV und einmal als XML importiert wird. Brich in dem Fall ab, sonst zählen sie doppelt.`),
-      h('div', { class: 'row' }, action('take', fresh.length ? `${many(fresh.length, 'Buchung', 'Buchungen')} speichern` : 'Nichts Neues zu speichern', async () => takeImport(p, readPre(p)), true, !fresh.length || broken), plainBtn('pre-aus', 'Abbrechen', () => { dropOpen(); go({}); }))),
+      h('div', { class: 'row' }, action('take', fresh.length ? `${many(fresh.length, 'Buchung', 'Buchungen')} speichern` : 'Nichts Neues zu speichern', async step => { await step(1); return takeImport(p, readPre(p)); }, true, !fresh.length || broken), plainBtn('pre-aus', 'Abbrechen', () => { dropOpen(); go({}); }))),
     res.bad.length > 0 && h('section', {}, h('h2', {}, 'Nicht lesbare Zeilen'), h('p', { class: 'fail' }, `Diese Zeilen fehlen im Import: ${res.bad.length}`), h('div', { class: 'list' }, res.bad.slice(0, 10).map(b => h('div', { class: 'card pad any side' }, `Zeile ${b.line}: ${b.cells}`)))),
     c && h('section', {}, h('h2', {}, 'Spalten'), h('p', {}, ready ? 'So hat die App die Datei gelesen. Falls etwas nicht stimmt, ändere es hier.' : 'Die Spalten wurden nicht automatisch erkannt. Bitte ordne sie zu.'),
       h('div', { class: 'fields' }, col('date', 'Datum'), col('text', 'Text'), col('amount', 'Betrag'), c.map.amount < 0 && [col('debit', 'Belastung'), col('credit', 'Gutschrift')])),
@@ -290,8 +295,9 @@ function txCard(t, i) {
     return [h('p', { class: 'any' }, t.t || 'Ohne Text'), h('h3', {}, 'Kategorie'), chips('tc-' + t.id, c.id, S.cats.map(x => [x.id, x.n]), v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)),
       ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle Buchungen, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
         h('label', { class: 'field' }, h('span', {}, 'Text'), h('input', { 'data-k': 'askw', class: ui.err?.k === 'askw' ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': ui.err?.k === 'askw' ? 'true' : undefined, value: ui.ask.w, oninput: e => { ui.ask.w = e.target.value; ui.err = null; render(); } }), status('askw')),
-        h('div', { class: 'row', style: 'margin-top:10px' }, action('regel', 'Regel speichern', async () => {
+        h('div', { class: 'row', style: 'margin-top:10px' }, action('regel', 'Regel speichern', async step => {
           const r = tidy(ui.ask.w).toLowerCase(); if (r.length < 2) throw new Fail('askw', 'Der Text braucht mindestens zwei Zeichen');
+          await step(1);
           S.rules = S.rules.filter(z => z.w !== r); S.rules.push({ w: r, c: t.c });
           const saved = save(); ui.ask = null; ui.shut = ui.open; ui.open = ''; if (saved) ok('list', `Regel gespeichert: «${r}» gehört zu «${c.n}»`);
         }, true), plainBtn('nur', 'Nur diese Buchung', () => settle({ ask: null, open: '', shut: ui.open }))))];
@@ -322,15 +328,15 @@ function viewPlan() {
 }
 function viewPlanStart(y, period) {
   const cat = id => S.cats.some(c => c.id === id), base = basisMonths(S), prev = Object.keys(S.plans).filter(k => k < y).sort().at(-1), budgets = S.cats.filter(c => c.k === 'aus' && c.b > 0);
-  const create = (items, note, more) => async () => { S.plans[y] = { start: 0, goal: 0, tax: noTax(), ...more, items: items.map(i => ({ id: uid(), ...i })) }; save(); go({ part: 'posten', note }); };
+  const create = (items, note, more) => async step => { await step(1); S.plans[y] = { start: 0, goal: 0, tax: noTax(), ...more, items: items.map(i => ({ id: uid(), ...i })) }; save(); go({ part: 'posten', note }); };
   const way = (k, title, text, fn, main) => h('div', { class: 'card pad in', 'data-k': 'way-' + k }, h('h3', {}, title), h('p', { class: 'side' }, text), h('div', { class: 'row' }, action(k, 'Damit beginnen', fn, main)));
   return { key: 'plan-neu-' + y, period, label: 'Noch keine Planung für', number: y, sub: 'Wähle einen Ausgangspunkt. Alles lässt sich danach ändern.', body: h('section', { class: 'list' },
-    base.length > 0 && [way('w-alltag', 'Alltagsausgaben aus meinen Buchungen', `Lebensmittel, Freizeit und Ähnliches kommen als Durchschnitt (${base.length === 1 ? showMonth(base[0]) : showMonth(base[0]) + ' bis ' + showMonth(base.at(-1))}). Lohn und Fixkosten planst du neu. Passt, wenn sich dein Einkommen oder deine Wohnsituation ändert.`, () => create(suggestDaily(S), 'Die Alltagsausgaben sind Durchschnitte, gerundet auf 5 Franken. Trag jetzt Lohn und Fixkosten ein und entferne, was du nicht brauchst.')(), true),
-      way('w-alles', 'Alles aus meinen Buchungen', 'Auch Einnahmen und Fixkosten bleiben wie bisher.' + (base.length < 12 ? ' Es ist weniger als ein Jahr vorhanden, Jahresrechnungen können also fehlen.' : ''), () => create(suggest(S), 'Der Vorschlag beruht auf Durchschnitten, gerundet auf 5 Franken. Prüfe jeden Posten und ergänze, was noch fehlt.')())],
-    way('w-vorlage', 'Vorlage mit üblichen Posten', 'Eine Liste zum Ausfüllen, von Miete bis Ferien.', () => create(templateFor(S).filter(([, c]) => cat(c)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 })), 'Trag jetzt die Beträge ein und entferne, was du nicht brauchst.')(), !base.length),
-    budgets.length > 0 && way('w-budget', 'Meine Monatsbudgets', 'Übernimmt die Beträge aus der Ansicht «Monat».', () => create(budgets.map(c => ({ n: c.n, c: c.id, a: c.b, r: 1, m: 1, e: 12 })), 'Ergänze noch Einnahmen und Jahresrechnungen.')()),
-    prev && way('w-vorjahr', `Planung ${prev} fortsetzen`, 'Übernimmt laufende Posten, Kontostand und Steuerrückstellung.', () => { const o = S.plans[prev], end = planMonths(S, prev)[11]; return create(nextItems(o.items), 'Kontostand und Steuerrückstellung stammen aus der Vorschau des alten Plans, bitte anpassen.', { start: end.bal, tax: { a: o.tax.a, m: 1, s: end.tax } })(); }),
-    way('w-leer', 'Leer beginnen', 'Du trägst alles selbst ein.', () => create([], '')())) };
+    base.length > 0 && [way('w-alltag', 'Alltagsausgaben aus meinen Buchungen', `Lebensmittel, Freizeit und Ähnliches kommen als Durchschnitt (${base.length === 1 ? showMonth(base[0]) : showMonth(base[0]) + ' bis ' + showMonth(base.at(-1))}). Lohn und Fixkosten planst du neu. Passt, wenn sich dein Einkommen oder deine Wohnsituation ändert.`, step => create(suggestDaily(S), 'Die Alltagsausgaben sind Durchschnitte, gerundet auf 5 Franken. Trag jetzt Lohn und Fixkosten ein und entferne, was du nicht brauchst.')(step), true),
+      way('w-alles', 'Alles aus meinen Buchungen', 'Auch Einnahmen und Fixkosten bleiben wie bisher.' + (base.length < 12 ? ' Es ist weniger als ein Jahr vorhanden, Jahresrechnungen können also fehlen.' : ''), step => create(suggest(S), 'Der Vorschlag beruht auf Durchschnitten, gerundet auf 5 Franken. Prüfe jeden Posten und ergänze, was noch fehlt.')(step))],
+    way('w-vorlage', 'Vorlage mit üblichen Posten', 'Eine Liste zum Ausfüllen, von Miete bis Ferien.', step => create(templateFor(S).filter(([, c]) => cat(c)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 })), 'Trag jetzt die Beträge ein und entferne, was du nicht brauchst.')(step), !base.length),
+    budgets.length > 0 && way('w-budget', 'Meine Monatsbudgets', 'Übernimmt die Beträge aus der Ansicht «Monat».', step => create(budgets.map(c => ({ n: c.n, c: c.id, a: c.b, r: 1, m: 1, e: 12 })), 'Ergänze noch Einnahmen und Jahresrechnungen.')(step)),
+    prev && way('w-vorjahr', `Planung ${prev} fortsetzen`, 'Übernimmt laufende Posten, Kontostand und Steuerrückstellung.', step => { const o = S.plans[prev], end = planMonths(S, prev)[11]; return create(nextItems(o.items), 'Kontostand und Steuerrückstellung stammen aus der Vorschau des alten Plans, bitte anpassen.', { start: end.bal, tax: { a: o.tax.a, m: 1, s: end.tax } })(step); }),
+    way('w-leer', 'Leer beginnen', 'Du trägst alles selbst ein.', step => create([], '')(step))) };
 }
 function jobCard(p, T, cat) {
   if (!cat('lohn') || p.items.some(i => i.c === 'lohn' && i.a > 0)) return null;
@@ -339,9 +345,10 @@ function jobCard(p, T, cat) {
     h('div', { class: 'fields' }, h('label', { class: 'field' }, h('span', {}, 'Nettolohn pro Monat'), h('input', { inputmode: 'decimal', placeholder: '0.00', autocomplete: 'off', 'data-k': 'job-net', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('job-net')),
       h('label', { class: 'field' }, h('span', {}, 'Erster Arbeitsmonat'), h('span', { class: 'pick' }, h('select', { 'data-k': 'job-from' }, MON.map(([v, n]) => h('option', { value: String(v) }, n))), icon('down')))),
     toggle('job-13', '13. Monatslohn, anteilig im Dezember', ui.job13, v => settle({ job13: v })),
-    h('div', { class: 'row' }, action('job-ok', 'Lohn eintragen', async () => {
+    h('div', { class: 'row' }, action('job-ok', 'Lohn eintragen', async step => {
       const a = parseAmount($k('job-net').value), from = +$k('job-from').value;
       if (!a || a < 0) throw new Fail('job-net', 'Bitte den Nettolohn eintragen, zum Beispiel 5\'000');
+      await step(1);
       for (const i of p.items) if (JOB_ITEMS.includes(i.n) && i.r === 1) i.m = from;
       T.m = from; p.items = [...newJob(a, from, ui.job13).map(i => ({ id: uid(), ...i })), ...p.items.filter(i => i.c !== 'lohn')];
       if (save()) ok('plan', 'Lohn gespeichert');
@@ -428,8 +435,9 @@ function viewSettings() {
         document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
         return 'In den Downloads gespeichert';
       }, true, demo || broken)),
-      !demo && h('div', { class: 'row' }, ui.restore ? sureRestore() : filePick('laden', 'Sicherung laden', '.json,application/json', async f => {
+      !demo && h('div', { class: 'row' }, ui.restore ? sureRestore() : filePick('laden', 'Sicherung laden', '.json,application/json', async (f, step) => {
         let n; try { n = checkState(JSON.parse(await f.text())); } catch { throw new Fail('laden', 'Die Datei ist keine gültige Sicherung des Finanzplaners.'); }
+        await step(1);
         if (hasData(S) || broken) { ui.restore = n; return null; }
         return restore(n);
       }))),

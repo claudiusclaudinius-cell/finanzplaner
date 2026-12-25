@@ -129,15 +129,17 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', () => syncSoon(100));
 setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
 
-async function syncStart() {
+async function syncStart(step = tick) {
   const pw = newPassword(), k = await keysOf(pw), now = flatten(S), p = await rpc('put', { p_id: k.id, p_token: k.token, p_base: 0, p_data: await seal(k, JSON.stringify(unflatten(now))) });
   if (!p.ok) throw new Error('Der Abgleich konnte nicht eingerichtet werden. Bitte nochmals versuchen.');
+  await step(1);
   setCfg({ pw, base: marks(now), version: p.version, at: Date.now() }); syncInfo.err = ''; ui.open = 'pw';
 }
-async function syncJoin(pw) {
+async function syncJoin(pw, step = tick) {
   const k = await keysOf(pw), r = await rpc('get', { p_id: k.id, p_token: k.token, p_since: 0 });
   if (!r) throw new Fail('pw-in', 'Zu diesem Passwort gibt es keine Daten', showPassword(pw));
   const theirs = readRemote(await unseal(k, r.data));
+  await step(1);
   takeState(merge({}, flatten(S), theirs, true)); setCfg({ pw, base: marks(theirs), version: r.version, at: Date.now() });
   syncInfo.err = ''; joinWith = null; jump(); syncSoon(100);
 }
@@ -148,13 +150,13 @@ function syncCard() {
   if (!c) return h('section', { 'data-k': 'sync' }, h('h2', {}, 'Mehrere Geräte'), h('p', {}, 'Halte Mac, iPad und iPhone automatisch auf dem gleichen Stand. Deine Daten werden auf dem Gerät verschlüsselt, der Server kann sie nicht lesen.'),
     syncInfo.err && h('p', { class: 'warn' }, syncInfo.err),
     joinWith ? h('div', { class: 'card pad', 'data-k': 'join' }, h('p', {}, 'Auf diesem Gerät sind schon Daten. Buchungen werden zusammengeführt. Bei Budgets und gleichen Einträgen gilt der Stand der anderen Geräte. Speichere vorher eine Sicherung, wenn du unsicher bist.'),
-      h('div', { class: 'row' }, action('join-ok', 'Zusammenführen', () => syncJoin(joinWith).then(() => 'Verbunden'), true), plainBtn('join-no', 'Abbrechen', () => { joinWith = null; settle({}); })))
-      : h('div', { class: 'list' }, h('div', { class: 'card pad', 'data-k': 'sync-neu' }, h('h3', {}, 'Erstes Gerät'), h('p', { class: 'side' }, 'Die App erstellt ein Passwort, das du auf den anderen Geräten eingibst.'), h('div', { class: 'row' }, action('sync-an', 'Abgleich einrichten', () => syncStart().then(() => 'Eingerichtet'), true, broken))),
+      h('div', { class: 'row' }, action('join-ok', 'Zusammenführen', step => syncJoin(joinWith, step).then(() => 'Verbunden'), true), plainBtn('join-no', 'Abbrechen', () => { joinWith = null; settle({}); })))
+      : h('div', { class: 'list' }, h('div', { class: 'card pad', 'data-k': 'sync-neu' }, h('h3', {}, 'Erstes Gerät'), h('p', { class: 'side' }, 'Die App erstellt ein Passwort, das du auf den anderen Geräten eingibst.'), h('div', { class: 'row' }, action('sync-an', 'Abgleich einrichten', step => syncStart(step).then(() => 'Eingerichtet'), true, broken))),
         h('div', { class: 'card pad', 'data-k': 'sync-join' }, h('h3', {}, 'Weiteres Gerät'), h('label', { class: 'field' }, h('span', {}, 'Passwort vom ersten Gerät'), h('input', { 'data-k': 'pw-in', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXXX-XXXXX-XXXXX-XXXXX-XXXXX', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('pw-in')),
-          h('div', { class: 'row' }, action('sync-join-go', 'Verbinden', async () => {
+          h('div', { class: 'row' }, action('sync-join-go', 'Verbinden', async step => {
             const pw = readPassword($k('pw-in').value); if (!pw) throw new Fail('pw-in', 'Das Passwort ist unvollständig oder enthält einen Tippfehler');
             if (hasData(S)) { joinWith = pw; return null; }
-            await syncJoin(pw); return 'Verbunden';
+            await syncJoin(pw, step); return 'Verbunden';
           }, false, broken)))));
   const when = c.at ? new Date(c.at).toLocaleString('de-CH', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
   return h('section', { 'data-k': 'sync' }, h('h2', {}, 'Mehrere Geräte'), h('p', { 'data-k': 'sync-state' }, `Zuletzt abgeglichen: ${when}`), syncInfo.err && h('p', { class: 'warn', 'data-k': 'sync-err' }, syncInfo.err),

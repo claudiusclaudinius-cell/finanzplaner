@@ -240,24 +240,51 @@ function readCamt(text) {
   return { tx: out, bad, zero, pending, balance };
 }
 const txKey = t => t.d + '|' + t.a + '|' + t.t.toLowerCase();
-/* Gleiche Buchungen werden gezählt, damit zwei echte, identische Käufe am selben Tag erhalten bleiben. */
+const words = t => new Set(t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2));
+function likeness(a, b) { const x = words(a), y = words(b); let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.max(1, Math.min(x.size, y.size)); }
+/* Zu jeder Buchung aus b höchstens eine aus a mit gleichem Datum und Betrag, die ähnlichsten Texte zuerst */
+function pairUp(a, b) {
+  const by = new Map(), out = [], used = new Set();
+  for (const t of a) { const k = t.d + '|' + t.a; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+  const all = b.flatMap(neu => (by.get(neu.d + '|' + neu.a) || []).map(old => ({ old, neu, like: likeness(old.t, neu.t) }))).sort((x, y) => y.like - x.like);
+  for (const { old, neu } of all) if (!used.has(old) && !used.has(neu)) { used.add(old).add(neu); out.push({ old, neu }); }
+  return out;
+}
+/* Neu ist, was im Auszug öfter vorkommt als schon gespeichert. So bleiben zwei echte, gleiche Käufe am selben Tag erhalten.
+   doubt: gleiches Datum und gleicher Betrag, aber anderer Text, zum Beispiel derselbe Zeitraum einmal als XML und einmal als CSV. */
 function onlyNew(existing, incoming) {
-  const count = new Map(), loose = new Map(), fresh = []; let known = 0, similar = 0;
-  for (const t of existing) {
-    count.set(txKey(t), (count.get(txKey(t)) || 0) + 1);
-    loose.set(t.d + '|' + t.a, (loose.get(t.d + '|' + t.a) || 0) + 1);
+  const have = new Map(), rest = []; let known = 0;
+  for (const t of existing) { const k = txKey(t); if (!have.has(k)) have.set(k, []); have.get(k).push(t); }
+  for (const t of incoming) if (have.get(txKey(t))?.pop()) known++; else rest.push(t);
+  const doubt = pairUp([...have.values()].flat(), rest), out = new Set(doubt.map(p => p.neu));
+  return { fresh: rest.filter(t => !out.has(t)), known, doubt };
+}
+/* Derselbe Zeitraum auf zwei Geräten in verschiedenen Formaten importiert: Das zeigt sich erst nach dem Abgleich.
+   Ein Auszug, der mitten im Tag endet, betrifft nur einen Tag. Deshalb zählt es erst ab zwei Tagen als doppelt. */
+function findDoubles(s, okay = []) {
+  const by = new Map(), sets = new Map();
+  for (const t of s.tx) { const k = t.d + '|' + t.a; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+  for (const g of by.values()) {
+    const ids = [...new Set(g.map(t => t.i))].sort();
+    for (let x = 0; x < ids.length; x++) for (let y = x + 1; y < ids.length; y++) {
+      const k = ids[x] + ' ' + ids[y], texts = i => g.filter(t => t.i === ids[i]), a = texts(x), b = texts(y);
+      if (okay.includes(k)) continue;
+      const pairs = pairUp(a.filter(t => !b.some(z => txKey(z) === txKey(t))), b.filter(t => !a.some(z => txKey(z) === txKey(t))));
+      if (pairs.length) sets.set(k, [...sets.get(k) || [], ...pairs]);
+    }
   }
-  const rest = [];
-  for (const t of incoming) {
-    const n = count.get(txKey(t)) || 0;
-    if (n) { count.set(txKey(t), n - 1); loose.set(t.d + '|' + t.a, loose.get(t.d + '|' + t.a) - 1); known++; } else rest.push(t);
+  return [...sets].filter(([, p]) => new Set(p.map(z => z.old.d)).size > 1).map(([k, pairs]) => ({ k, pairs }));
+}
+/* Behalten wird der grössere Import. Eine von Hand gewählte Kategorie geht auf die behaltene Buchung über. */
+function dropDoubles(s, sets) {
+  const n = new Map(), gone = new Set(); for (const t of s.tx) n.set(t.i, (n.get(t.i) || 0) + 1);
+  for (const { pairs } of sets) for (const { old, neu } of pairs) {
+    if (gone.has(old) || gone.has(neu)) continue;
+    const [keep, drop] = n.get(neu.i) > n.get(old.i) ? [neu, old] : [old, neu];
+    if (drop.c && !keep.c) keep.c = drop.c;
+    gone.add(drop);
   }
-  for (const t of rest) {
-    const k = t.d + '|' + t.a, n = loose.get(k) || 0;
-    if (n) { loose.set(k, n - 1); similar++; }
-    fresh.push(t);
-  }
-  return { fresh, known, similar };
+  s.tx = s.tx.filter(t => !gone.has(t)); return gone.size;
 }
 
 /* ---------- Kategorien ---------- */
@@ -512,6 +539,15 @@ function refresh() {
   catch { return false; }
 }
 function keepOpen(pre) { try { if (pre) localStorage.setItem(OPEN_KEY, JSON.stringify(pre)); else localStorage.removeItem(OPEN_KEY); } catch { /* zu gross zum Merken, dann bleibt er nur bis zum Schliessen */ } }
+const OKAY_KEY = 'finanzplaner-nicht-doppelt-v1';         // Importpaare, die laut Nutzer nicht doppelt sind
+function readOkay() { try { const x = JSON.parse(localStorage.getItem(OKAY_KEY)); return Array.isArray(x) ? x : []; } catch { return []; } }
+let doubleMemo = {};
+function okayPairs(list) { try { localStorage.setItem(OKAY_KEY, JSON.stringify([...new Set([...readOkay(), ...list])])); } catch { /* fragt dann nochmals */ } doubleMemo = {}; }
+function doubles() {
+  if (demo) return [];
+  if (doubleMemo.tx !== S.tx || doubleMemo.n !== S.tx.length) doubleMemo = { tx: S.tx, n: S.tx.length, sets: findDoubles(S, readOkay()) };
+  return doubleMemo.sets;
+}
 function readOpen() { try { const p = JSON.parse(localStorage.getItem(OPEN_KEY)); return p && typeof p.name === 'string' && (p.camt || p.csv) ? p : null; } catch { return null; } }
 function jump() {
   const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');

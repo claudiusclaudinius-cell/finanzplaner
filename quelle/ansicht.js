@@ -184,6 +184,7 @@ function render() {
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
       demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'monat' }); }))),
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
+      doubleCard(),
       !ui.pre && ui.later && !demo && h('div', { class: 'card pad', 'data-k': 'spaeter', style: 'margin-bottom:24px' }, h('p', {}, `Dein Auszug «${ui.later.name}» ist noch nicht gespeichert.`), h('div', { class: 'row' }, plainBtn('spaeter-ja', 'Prüfen und speichern', () => go({ pre: ui.later }), 'btn main'), plainBtn('spaeter-nein', 'Verwerfen', () => { dropOpen(); render(); }))),
       !need && !ui.pre && (ui.err?.k === 'import' || ui.done?.k === 'import') && h('div', { 'data-k': 'import-st', style: 'margin-bottom:24px' }, status('import')),
       v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
@@ -218,28 +219,40 @@ async function startImport(file, step) {
   await step(1);
   /* Alles eindeutig: gleich speichern. Sonst zuerst zeigen, was unklar ist. */
   const r = readPre(pre);
-  if (!broken && r.fresh.length && !r.res.bad.length && !r.similar && r.res.balance !== false) return takeImport(pre, r);
+  if (!broken && r.fresh.length && !r.res.bad.length && !r.doubt.length && r.res.balance !== false) return takeImport(pre, r);
   if (r.fresh.length || !r.ready) { ui.later = pre; keepOpen(pre); } else dropOpen();
   go({ pre });
 }
 function readPre(p) {
   const c = p.csv, ready = !c || (c.map.date >= 0 && c.map.text >= 0 && (c.map.amount >= 0 || (c.map.debit >= 0 && c.map.credit >= 0)));
   const res = p.camt || (ready ? readCsv(c) : { tx: [], bad: [], zero: 0 });
-  return { c, ready, res, ...onlyNew(S.tx, res.tx), dates: res.tx.map(t => t.d).sort() };
+  const { fresh, known, doubt } = onlyNew(S.tx, res.tx);
+  return { c, ready, res, known, doubt, fresh: p.both ? [...fresh, ...doubt.map(z => z.neu)] : fresh, dates: res.tx.map(t => t.d).sort() };
 }
 /* Buchungen speichern. Erst wenn sie sicher im Speicher liegen, meldet die App Erfolg. */
-function takeImport(p, { res, fresh, known, dates }) {
+function takeImport(p, { res, fresh, known, doubt, dates }) {
   const id = uid(), before = S.tx.length, sum = f => exact(res.tx.reduce((s, t) => s + f(t.a), 0));
   addTx(S.tx, fresh.map(t => ({ ...t, i: id })));
   S.imports.push({ id, n: p.name, at: today() });
   if (!save()) { S.tx.length = before; S.imports.pop(); throw new Error('Der Browser konnte den Auszug nicht speichern. Er ist nicht übernommen.'); }
   navigator.storage?.persist?.().catch(() => {});
+  if (p.both) okayPairs(doubt.map(z => [z.old.i, id].sort().join(' ')));       // bewusst gespeichert, also nicht nochmals nachfragen
   dropOpen(); jump();
-  go({ tab: 'monat', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known ? `, ${known} waren schon da` : ''}. Der Auszug reicht vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, mit Eingängen von ${sum(a => Math.max(a, 0))} und Ausgängen von ${sum(a => Math.max(-a, 0))}.${res.balance ? ' Der Schlusssaldo stimmt.' : ''}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''} Rückgängig machen kannst du den Import unter «Einstellungen».` });
+  go({ tab: 'monat', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}. Der Auszug reicht vom ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, mit Eingängen von ${sum(a => Math.max(a, 0))} und Ausgängen von ${sum(a => Math.max(-a, 0))}.${res.balance ? ' Der Schlusssaldo stimmt.' : ''}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''} Rückgängig machen kannst du den Import unter «Einstellungen».` });
   return null;
 }
+const pairList = list => [h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(neu.d)}, ${exact(neu.a, true)}`), h('p', { class: 'side any' }, 'Vorhanden: ' + (old.t || 'Ohne Text')), h('p', { class: 'side any' }, 'Im Auszug: ' + (neu.t || 'Ohne Text'))))),
+  list.length > 10 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${list.length - 10} weitere`)];
+/* Hinweis nach dem Abgleich, wenn zwei Geräte denselben Zeitraum in verschiedenen Formaten importiert haben */
+function doubleCard() {
+  const sets = ui.pre ? [] : doubles(), list = sets.flatMap(x => x.pairs); if (!list.length) return null;
+  return h('div', { class: 'card pad', 'data-k': 'doppelte', style: 'margin-bottom:24px' }, h('p', {}, `${list.length} Buchungen sind wahrscheinlich doppelt: gleiches Datum und gleicher Betrag, aber aus zwei verschiedenen Auszügen.`),
+    ui.showDoubles && h('div', { 'data-k': 'doppelte-liste' }, h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(old.d)}, ${exact(old.a, true)}`), h('p', { class: 'side any' }, old.t || 'Ohne Text'), h('p', { class: 'side any' }, neu.t || 'Ohne Text')))), list.length > 10 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${list.length - 10} weitere`)),
+    h('div', { class: 'row' }, plainBtn('doppelte-weg', 'Doppelte entfernen', () => { const n = dropDoubles(S, sets); if (save()) ui.note = `${many(n, 'doppelte Buchung', 'doppelte Buchungen')} entfernt.`; settle({ showDoubles: false }); }, 'btn main'),
+      !ui.showDoubles && plainBtn('doppelte-zeigen', 'Ansehen', () => settle({ showDoubles: true })), plainBtn('doppelte-nein', 'Sind nicht doppelt', () => { okayPairs(sets.map(x => x.k)); settle({ showDoubles: false }); })));
+}
 function viewPreview() {
-  const p = ui.pre, { c, ready, res, fresh, known, similar, dates } = readPre(p);
+  const p = ui.pre, { c, ready, res, fresh, known, doubt, dates } = readPre(p);
   const names = c && [[-1, 'keine'], ...c.rows[c.head].map((n, i) => [i, tidy(n) || 'Spalte ' + (i + 1)])];
   const col = (k, label) => h('label', { class: 'field' }, h('span', {}, label), h('span', { class: 'pick' }, h('select', { 'data-k': 'col-' + k, value: String(c.map[k]), onchange: e => { c.map[k] = +e.target.value; keepOpen(ui.pre); settle({}); } }, names.map(([v, n]) => h('option', { value: String(v) }, n))), icon('down')));
   return { key: 'pre', label: p.name, number: String(fresh.length), sub: (fresh.length === 1 ? 'neue Buchung' : 'neue Buchungen') + (fresh.length ? ', noch nicht gespeichert' : ''), body: [
@@ -249,8 +262,10 @@ function viewPreview() {
           known > 0 && ['Schon vorhanden, übersprungen', String(known)], res.zero > 0 && ['Ohne Betrag, ausgelassen', String(res.zero)], res.pending > 0 && ['Noch nicht verbucht, ausgelassen', String(res.pending)]]))],
       res.balance === true && h('p', { style: 'margin-top:14px' }, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben genau den Schlusssaldo.'),
       res.balance === false && h('p', { class: 'warn', style: 'margin-top:14px' }, 'Saldokontrolle: Anfangssaldo und Buchungen ergeben nicht den Schlusssaldo. Es könnten Buchungen fehlen.'),
-      similar > 0 && h('p', { class: 'warn', style: 'margin-top:14px' }, `Gleiches Datum und gleicher Betrag wie eine vorhandene Buchung, aber anderer Text: ${similar}. Das passiert, wenn derselbe Zeitraum einmal als CSV und einmal als XML importiert wird. Brich in dem Fall ab, sonst zählen sie doppelt.`),
+      doubt.length > 0 && [h('p', { style: 'margin-top:14px' }, `${doubt.length === 1 ? 'Eine Buchung hat' : doubt.length + ' Buchungen haben'} dasselbe Datum und denselben Betrag wie eine vorhandene, aber einen anderen Text. Das passiert, wenn du denselben Zeitraum einmal als XML und einmal als CSV importierst. Die App lässt sie weg, damit nichts doppelt zählt.`),
+        toggle('both', 'Trotzdem speichern', !!p.both, v => { p.both = v; ui.later = p; keepOpen(p); settle({}); })],
       h('div', { class: 'row' }, action('take', fresh.length ? `${many(fresh.length, 'Buchung', 'Buchungen')} speichern` : 'Nichts Neues zu speichern', async step => { await step(1); return takeImport(p, readPre(p)); }, true, !fresh.length || broken), plainBtn('pre-aus', 'Abbrechen', () => { dropOpen(); go({}); }))),
+    doubt.length > 0 && h('section', { 'data-k': 'doppelt' }, h('h2', {}, 'Wahrscheinlich schon vorhanden'), pairList(doubt)),
     res.bad.length > 0 && h('section', {}, h('h2', {}, 'Nicht lesbare Zeilen'), h('p', { class: 'fail' }, `Diese Zeilen fehlen im Import: ${res.bad.length}`), h('div', { class: 'list' }, res.bad.slice(0, 10).map(b => h('div', { class: 'card pad any side' }, `Zeile ${b.line}: ${b.cells}`)))),
     c && h('section', {}, h('h2', {}, 'Spalten'), h('p', {}, ready ? 'So hat die App die Datei gelesen. Falls etwas nicht stimmt, ändere es hier.' : 'Die Spalten wurden nicht automatisch erkannt. Bitte ordne sie zu.'),
       h('div', { class: 'fields' }, col('date', 'Datum'), col('text', 'Text'), col('amount', 'Betrag'), c.map.amount < 0 && [col('debit', 'Belastung'), col('credit', 'Gutschrift')])),
@@ -482,7 +497,7 @@ function viewSettings() {
     typeof syncCard === 'function' && syncCard(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;
-      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen?`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
+      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
     })), h('div', {}, status('importe'))),
     h('section', {}, h('h2', {}, 'Kategorien'), h('div', { class: 'list' }, S.cats.map((c, i) => fold('k-' + c.id, i, [h('span', { class: 'name' }, c.n), h('br'), h('span', { class: 'side' }, kinds[c.k])], () => [
       field('cn-' + c.id, 'Name', c.n, v => { if (!tidy(v)) throw new Fail('cn-' + c.id, 'Bitte einen Namen eingeben', v); c.n = tidy(v); }),

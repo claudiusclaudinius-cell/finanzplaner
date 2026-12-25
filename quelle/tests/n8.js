@@ -5,5 +5,5 @@ const cp=x=>JSON.parse(JSON.stringify(x)),a=checkState(cp(v4));o.n=a.cats.length
 const own=cp(v4);own.cats.push({id:'kx',n:'Abos',k:'aus',b:7});const b=checkState(own);o.own=[b.cats.length-own.cats.length,catOf(b,b.tx[0]).id];
 const del=cp(v4);del.cats=del.cats.filter(c=>!['reisen','anlegen'].includes(c.id));const d=checkState(del);o.del=['reisen','anlegen','abos'].map(i=>d.cats.some(c=>c.id==i));
 const no=cp(a);no.cats=no.cats.filter(c=>!['abos','pruefung'].includes(c.id));const e=checkState(no);o.no=[e.cats.some(c=>c.id=='abos'),catOf(e,e.tx[0]).id];return o});
-A.deepEqual(r,{n:2,fb:5000,cat:['abos','einkauf','abos','telekom','verkehr','freizeit','abos','abos','einkauf','freizeit','abos'],tx:true,own:[1,'kx'],del:[false,false,true],no:[false,'freizeit']});
+A.deepEqual(r,{n:2,fb:5000,cat:['abos','einkauf','abos','telekom','oev','freizeit','abos','abos','einkauf','freizeit','abos'],tx:true,own:[1,'kx'],del:[false,false,true],no:[false,'freizeit']});
 }).then(()=>console.log('n8 OK'),e=>{console.error(e);process.exit(1)});

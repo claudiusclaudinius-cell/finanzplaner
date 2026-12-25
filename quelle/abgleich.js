@@ -46,7 +46,7 @@ async function rpc(name, args) {
 /* Daten in einzelne Einträge zerlegen, damit gleichzeitige Änderungen auf zwei Geräten zusammenfinden */
 function flatten(s) {
   const m = new Map(), put = (k, v) => m.set(k, JSON.stringify(v));
-  for (const c of s.cats) put('c:' + c.id, c);
+  for (const { p, top, ...c } of s.cats) { put('c:' + c.id, c); if (top || p) put('o:' + c.id, top || p); }      // Zuordnung getrennt, damit sie ein Budget vom anderen Gerät nicht überschreibt
   for (const r of s.rules) put('r:' + r.w, r);
   for (const [k, w] of Object.entries(s.worth)) put('w:' + k, w);
   for (const x of s.imports) put('i:' + x.id, x);
@@ -63,11 +63,12 @@ function flatten(s) {
   return m;
 }
 function unflatten(m) {
-  const s = { v: DATA_V, tx: [], rules: [], imports: [], cats: [], plans: {}, worth: {}, trips: [], home: {} }, links = [], list = { c: s.cats, r: s.rules, i: s.imports, t: s.tx };
+  const s = { v: DATA_V, tx: [], rules: [], imports: [], cats: [], plans: {}, worth: {}, trips: [], home: {} }, links = [], tops = [], list = { c: s.cats, r: s.rules, i: s.imports, t: s.tx };
   const e = { have: 0, rate: 0, pay: 0, own: true, items: [], log: {} };
   for (const [k, raw] of m) {
     const v = JSON.parse(raw);
     if (k[0] === 'e') { const [, what, id] = k.split(':'); if (what === 'zeit') Object.assign(e, v); else if (what === 'kosten') e.items.push(v); else if (what === 'monat') e.log[id] = v; else e[what] = v; continue; }
+    if (k[0] === 'o') { tops.push([k.slice(2), v]); continue; }
     if (k[0] === 'z') { s.ref = v; continue; }
     if (k[0] === 'h') { s.home[k.slice(2)] = v; continue; }
     if (k[0] === 'u') { const [, id, ...tx] = k.split(':'); if (tx.length) links.push([id, tx.join(':'), v]); else s.trips.push({ ...v, tx: {} }); continue; }
@@ -77,18 +78,29 @@ function unflatten(m) {
     if (what === 'item') p.items.push(v); else p[what] = v;
   }
   for (const [id, tx, on] of links) { const t = s.trips.find(z => z.id === id); if (t) t.tx[tx] = on; }     // Zuordnungen einer gelöschten Reise fallen weg
+  for (const [id, v] of tops) { const c = s.cats.find(z => z.id === id); if (c) Object.assign(c, v === true ? { top: true } : { p: v }); }
   if (e.from) s.exam = e;                                  // ohne Termine wurde der Sparplan auf einem Gerät gelöscht
   return s;
 }
 const marks = m => Object.fromEntries([...m].map(([k, v]) => [k, textHash(v)]));
 const same = (m, base) => m.size === Object.keys(base).length && [...m].every(([k, v]) => base[k] === textHash(v));
+/* Umstieg auf Fassung 9: Was dabei von selbst dazukam (Oberkategorien, der Name «Mobilität»), ist keine Änderung. Sonst würde ein später umsteigendes Gerät überschreiben, was das andere seither geändert hat. */
+function baseFor9(base, mine) {
+  const out = { ...base }, cats = [...mine].filter(([k]) => k.startsWith('c:')).map(([, v]) => JSON.parse(v)), old = mine.get('c:verkehr');
+  if (old && textHash(JSON.stringify({ ...JSON.parse(old), n: 'Verkehr' })) === base['c:verkehr']) out['c:verkehr'] = textHash(old);
+  for (const { id, top, p } of cleanTops(withTops(cats))) if (top || p) out['o:' + id] = textHash(JSON.stringify(top || p));
+  return out;
+}
 /* base = Stand beim letzten Abgleich. Eine Änderung gewinnt gegen eine Löschung. Ändern beide denselben Eintrag, gilt dieses Gerät, beim ersten Verbinden der Server. */
 function merge(base, mine, theirs, first) {
   if (!first && same(mine, base)) return theirs;
   /* Beim Umstieg selbst ergänzte Kategorien sind keine Änderung: Budget oder Löschung vom anderen Gerät gilt. */
   if (!first) base = { ...marks(new Map(NEW_CATS.map(c => ['c:' + c.id, JSON.stringify(c)]))), ...base };
+  /* Beim Verbinden kommen Startkategorien, die auf den anderen Geräten entfernt oder umgeordnet wurden, nicht zurück, ausser hier hängt etwas daran */
+  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).map(([, v]) => JSON.parse(v).c));
   const out = new Map();
   for (const [k, v] of mine) {
+    if (first && !theirs.has(k) && std.get(k) === v && (k[0] === 'o' ? theirs.has('c:' + k.slice(2)) || !used.has(k.slice(2)) : k[0] === 'c' && !used.has(k.slice(2)))) continue;
     const w = theirs.get(k), b = base[k];
     if (v === w || w === undefined) { if (w !== undefined || b === undefined || textHash(v) !== b) out.set(k, v); }
     else out.set(k, first || (b !== undefined && textHash(v) === b) ? w : v);
@@ -120,13 +132,13 @@ async function syncRound() {
       const theirs = readRemote(await unseal(k, r.data));
       while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
       refresh(); if (!(c = syncCfg())) return;
-      takeState(merge(c.base, flatten(S), theirs)); c = { ...c, base: marks(theirs), version: r.version }; setCfg(c); render();
+      const mine = flatten(S); takeState(merge(c.v >= 9 ? c.base : baseFor9(c.base, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
     }
     refresh(); const now = flatten(S);
     if (same(now, c.base)) { setCfg({ ...c, at: Date.now() }); return; }
     const p = await rpc('put', { p_id: k.id, p_token: k.token, p_base: c.version, p_data: await seal(k, JSON.stringify(unflatten(now))) });
     if (!syncCfg()) return;
-    if (p.ok) { c = { ...c, base: marks(now), version: p.version, at: Date.now() }; setCfg(c); if (same(flatten(S), c.base)) return; }
+    if (p.ok) { c = { ...c, v: DATA_V, base: marks(now), version: p.version, at: Date.now() }; setCfg(c); if (same(flatten(S), c.base)) return; }
   }
 }
 function syncNow() {
@@ -148,14 +160,14 @@ async function syncStart(step = tick) {
   const pw = newPassword(), k = await keysOf(pw), now = flatten(S), p = await rpc('put', { p_id: k.id, p_token: k.token, p_base: 0, p_data: await seal(k, JSON.stringify(unflatten(now))) });
   if (!p.ok) throw new Error('Der Abgleich konnte nicht eingerichtet werden. Bitte nochmals versuchen.');
   await step(1);
-  setCfg({ pw, base: marks(now), version: p.version, at: Date.now() }); syncInfo.err = ''; ui.open = 'pw';
+  setCfg({ pw, v: DATA_V, base: marks(now), version: p.version, at: Date.now() }); syncInfo.err = ''; ui.open = 'pw';
 }
 async function syncJoin(pw, step = tick) {
   const k = await keysOf(pw), r = await rpc('get', { p_id: k.id, p_token: k.token, p_since: 0 });
   if (!r) throw new Fail('pw-in', 'Zu diesem Passwort gibt es keine Daten', showPassword(pw));
   const theirs = readRemote(await unseal(k, r.data));
   await step(1);
-  takeState(merge({}, flatten(S), theirs, true)); setCfg({ pw, base: marks(theirs), version: r.version, at: Date.now() });
+  takeState(merge({}, flatten(S), theirs, true)); setCfg({ pw, v: DATA_V, base: marks(theirs), version: r.version, at: Date.now() });
   syncInfo.err = ''; joinWith = null; jump(); syncSoon(100);
 }
 function syncCard() {

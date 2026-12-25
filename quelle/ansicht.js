@@ -44,7 +44,7 @@ function morph(a, b) {
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['monat', 'Rückblick'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
 let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
-  pre: null, ask: null, open: '', shut: '', menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, skip: [], newKind: 'aus' };
+  pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
 const $k = k => [...document.querySelectorAll('[data-k]')].find(e => e.dataset.k === k);
@@ -69,7 +69,7 @@ if (TOUCH && document.documentElement.classList.contains('app')) { fitBottom(); 
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;
-  Object.assign(ui, { open: '', shut: '', menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, skip: [], opening: true }, o);
+  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, skip: [], opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
   render(); window.scrollTo(0, 0); $k('page').scrollTop = 0;
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
@@ -83,7 +83,7 @@ function fail(e, k) {
 /* Eingabe übernehmen und direkt daneben bestätigen */
 function commit(k, fn) {
   ui.opening = false;
-  try { fn(); if (save() || demo) ok(k, demo ? 'Übernommen, Beispiel wird nicht gespeichert' : 'Gespeichert'); render(); } catch (e) { fail(e, k); }
+  try { const say = fn(); if (save() || demo) ok(say?.k || k, say?.text ? say.text : demo ? 'Übernommen, Beispiel wird nicht gespeichert' : 'Gespeichert'); render(); } catch (e) { fail(e, k); }
 }
 /* Knopf mit Füllbalken: Der Balken rückt vor, solange gearbeitet wird, und füllt sich ganz, sobald es geschafft ist. Ein zweiter Klick löst nichts aus.
    Arbeiten, nach denen der Knopf verschwindet, rufen vorher selbst step(1) auf, damit der volle Balken noch zu sehen ist. */
@@ -154,12 +154,12 @@ const segments = (k, cur, opts, fn) => h('div', { class: 'seg', role: 'group', '
 const toggle = (k, label, on, fn) => h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-k': k, onclick: () => fn(!on) }, h('i', {}), h('span', {}, label));
 const bar = (part, over, text) => h('span', { class: 'track' + (over ? ' over' : ''), role: 'img', 'aria-label': text }, h('i', { style: `--v:${Math.max(0, Math.min(1, part || 0)).toFixed(4)}` }));
 const at = i => `--i:${Math.min(i, 9)}`;
-/* Karte, die aufklappt. Der Inhalt bleibt beim Zuklappen stehen, bis die Bewegung fertig ist. */
-function fold(k, i, head, body) {
-  const open = ui.open === k;
+/* Karte, die aufklappt. Der Inhalt bleibt beim Zuklappen stehen, bis die Bewegung fertig ist. inner: Karte in einer aufgeklappten Karte */
+function fold(k, i, head, body, inner) {
+  const [on, off] = inner ? ['sub', 'subShut'] : ['open', 'shut'], open = ui[on] === k;
   return h('div', { class: 'card in', style: at(i), 'data-k': 'card-' + k },
-    h('button', { type: 'button', class: 'head', 'aria-expanded': String(open), 'data-k': 'h-' + k, onclick: () => settle({ open: open ? '' : k, shut: ui.open, sure: '' }) }, h('span', { class: 'grow' }, head), icon('down')),
-    h('div', { class: 'fold' + (open ? ' open' : ''), inert: !open }, h('div', {}, (open || ui.shut === k) && h('div', { class: 'inner' }, body()))));
+    h('button', { type: 'button', class: 'head', 'aria-expanded': String(open), 'data-k': 'h-' + k, onclick: () => settle({ [on]: open ? '' : k, [off]: ui[on], sure: '', ...(inner ? {} : { sub: '', subShut: '' }) }) }, h('span', { class: 'grow' }, head), icon('down')),
+    h('div', { class: 'fold' + (open ? ' open' : ''), inert: !open }, h('div', {}, (open || ui[off] === k) && h('div', { class: 'inner' }, body()))));
 }
 /* Karte, die eine andere Seite öffnet: hebt sich zuerst kurz ab */
 function goCard(k, i, head, to) {
@@ -174,6 +174,26 @@ const bigNum = t => /^CHF\u00a0/.test(t) ? [h('small', {}, 'CHF\u00a0'), t.slice
 /* Kennzahlen im Kopfbereich */
 const figures = list => h('dl', { class: 'figures' }, list.filter(Boolean).map(([n, v]) => h('div', {}, h('dt', {}, n), h('dd', {}, v))));
 const catList = kinds => S.cats.filter(c => kinds.includes(c.k)).map(c => [c.id, c.n]);
+/* Kategorien nach Oberkategorie: [Kennung, Name, Mitglieder]. Eine Gruppe mit nur einem Mitglied steht für sich. */
+const KINDS = { ein: 'Einnahmen', anlage: 'Sparen', neutral: 'Zählt nicht mit' };
+function catGroups(kinds, use = () => true) {
+  const out = [], put = (id, n, list) => { const l = list.filter(([c]) => use(c)); if (l.length) out.push(l.length === 1 ? { id: l[0][0].id, n: l[0][0].n, list: l } : { id, n, list: l }); }, one = c => [c, c.n];
+  if (kinds.includes('aus')) {
+    for (const c of topsOf(S)) put('g:' + c.id, c.n, [...kidsOf(S, c).map(one), [c, kidsOf(S, c).length ? 'Allgemein' : c.n]]);
+    for (const c of looseOf(S)) put(c.id, c.n, [one(c)]);
+    put(OPEN, '', S.cats.filter(c => c.id === OPEN).map(one));
+  }
+  for (const k of ['ein', 'anlage', 'neutral']) if (kinds.includes(k)) { const l = S.cats.filter(c => c.k === k).map(one); if (kinds.length > 1) put('k:' + k, KINDS[k], l); else for (const x of l) put(x[0].id, x[0].n, [x]); }
+  return out;
+}
+const inCat = (key, c) => key.startsWith('g:') ? c.id === key.slice(2) || c.p === key.slice(2) : key.startsWith('k:') ? c.k === key.slice(2) : c.id === key;
+const catName = key => key.startsWith('k:') ? KINDS[key.slice(2)] : S.cats.find(c => c.id === key.replace(/^g:/, ''))?.n;
+/* Zuerst die Oberkategorie antippen, dann die Unterkategorie */
+function catPick(k, cur, kinds, fn) {
+  const groups = catGroups(kinds), mine = groups.find(g => g.list.some(([c]) => c.id === cur)), on = ui.grp?.k === k && groups.find(g => g.id === ui.grp.id) || mine, take = id => { ui.grp = null; fn(id); };
+  return h('div', { class: 'levels' }, chips(k, on?.id, groups.map(g => [g.id, g.n]), id => { const g = groups.find(z => z.id === id); if (g.list.length > 1) settle({ grp: { k, id } }); else take(id); }),
+    on?.list.length > 1 && h('div', { class: 'under', 'data-k': 'under-' + k }, chips(k, cur, on.list.map(([c, n]) => [c.id, n]), take)));
+}
 const importButton = main => filePick('import', 'Kontoauszug importieren', '.csv,.txt,.xml,text/csv,text/xml,application/xml,text/plain', startImport, main);
 
 const monthSpan = (a, b) => a === b ? showMonth(a) : `${a.slice(0, 4) === b.slice(0, 4) ? MONTHS[+a.slice(5) - 1] : showMonth(a)} bis ${showMonth(b)}`;
@@ -187,7 +207,7 @@ function refSetting() {
     h('p', {}, 'Diese Monate zeigen, was für dich üblich ist. Sie gelten für Rückblick, Planung, Sparplan und Reisen.'),
     h('div', { class: 'fields' }, pick('ref-from', 'Erster Monat', from, all, v => change('ref-from', v, to)), pick('ref-to', 'Letzter Monat', to, all, v => change('ref-to', from, v))),
     h('p', { class: 'side' }, !months.length ? 'Aus diesem Zeitraum ist noch kein ganzer Monat importiert. Bis dahin zählen die Monate davor.' : `Berechnet aus ${many(months.length, 'Monat', 'Monaten')}, ${monthSpan(months[0], months.at(-1))}.${late ? ` ${showMonth(shiftMonth(months.at(-1), 1))} zählt mit, sobald der Monat vorbei und ganz importiert ist.` : ''}`),
-    rows.length > 0 && [h('h3', {}, 'Pro Monat'), pairs([...rows.map(z => [z.c.id === OPEN ? 'Übriges' : z.c.n, chf(z.a)]), ['Alltag zusammen', chf(rows.reduce((n, z) => n + z.a, 0)), 'sum']])]])));
+    rows.length > 0 && [h('h3', {}, 'Pro Monat'), pairs([...catGroups(['aus']).map(g => [g.id === OPEN ? 'Übriges' : g.n, rows.filter(z => g.list.some(([c]) => c === z.c)).reduce((n, z) => n + z.a, 0)]).filter(x => x[1]).map(([n, a]) => [n, chf(a)]), ['Alltag zusammen', chf(rows.reduce((n, z) => n + z.a, 0)), 'sum']])]])));
 }
 function refCard(k, i, gaps) {
   if (!gaps.length) return null;
@@ -310,28 +330,35 @@ function budgetLine(spent, limit, word) {
   return !limit ? null : spent > limit ? h('span', { class: 'warn' }, `${chf(spent - limit)} über ${word}`) : h('span', { class: 'side' }, `noch ${chf(limit - spent)} von ${chf(limit)}`);
 }
 function monthParts() {
-  const x = sums(S, ui.month), all = x.out + x.shift, pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), budget = c => pb ? pb.get(c.id) || 0 : c.b, spent = c => -x.by.get(c.id) || 0;
-  const cats = S.cats.filter(c => c.k === 'aus' && (c.id !== OPEN || spent(c) || budget(c))), total = cats.reduce((n, c) => n + budget(c), 0), tax = pb && S.plans[year].tax;
+  const x = sums(S, ui.month), all = x.out + x.shift, pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), spent = c => -x.by.get(c.id) || 0, lim = limits(S, c => pb ? pb.get(c.id) || 0 : c.b, !!pb), budget = lim.get;
+  const open = S.cats.find(c => c.id === OPEN), tax = pb && S.plans[year].tax, units = [...topsOf(S), ...looseOf(S), ...(spent(open) || budget(open) ? [open] : [])].map(c => { const kids = kidsOf(S, c); return { c, kids, s: kids.reduce((n, z) => n + spent(z), spent(c)), b: lim.total(c) }; }), total = units.reduce((n, u) => n + u.b, 0);
   const inn = S.cats.filter(c => c.k === 'ein' && x.by.get(c.id)), inv = S.cats.filter(c => c.k === 'anlage' && !(S.exam && c === examCat(S)) && (x.by.get(c.id) || pb?.get(c.id)));
+  const tooMuch = c => budget(c) > 0 && spent(c) > budget(c), idle = u => !u.s && !u.b && !u.kids.some(spent), byOver = (list, over) => [...list.filter(over), ...list.filter(z => !over(z))];
   /* Überschrittene Budgets zuerst, Kategorien ohne Ausgabe und ohne Budget erst auf Wunsch */
-  const over = c => budget(c) > 0 && spent(c) > budget(c), idle = cats.filter(c => !spent(c) && !budget(c)), shown = [...cats.filter(over), ...cats.filter(c => !over(c) && (ui.empty || !idle.includes(c)))];
+  const shown = byOver(units.filter(u => ui.empty || !idle(u)), u => u.b > 0 && u.s > u.b), hidden = units.filter(idle).length, guess = (est, b) => est > 0 && [b > 0 && h('br'), h('span', { class: 'side' }, `davon ${chf(est)} geschätzt`)];
+  const latest = (key, tx) => tx.length > 0 && [h('h3', {}, tx.length > 5 ? 'Grösste Buchungen' : 'Buchungen'), pairs(tx.slice(0, 5).map(t => [showDate(t.d).slice(0, 6) + ' ' + t.t.slice(0, 60), exact(-t.a)])), plainBtn('alle-' + key, 'Alle ansehen', () => go({ tab: 'buchungen', cat: key, q: '', span: 'monat' }), 'link')];
+  /* Eine Kategorie für sich oder innerhalb ihrer Oberkategorie. general: direkt auf die Oberkategorie gebucht */
+  const single = (c, i, inner, general) => {
+    const s = spent(c), b = general && !pb ? 0 : budget(c), est = x.est.get(c.id) || 0, less = c === travelCat(S) ? x.minus : 0;
+    return fold((general ? 'ma-' : 'm-') + c.id, i, [line(general ? 'Allgemein' : c.n, chf(s)), b > 0 && bar(s / b, s > b, `${c.n}: ${Math.round(s / b * 100)} Prozent des Budgets`), budgetLine(s, b, 'Budget'), guess(est, b)], () => [
+      pairs([less !== 0 && ['Gebucht', exact(s + less)], less !== 0 && ['Alltag und Restguthaben', exact(-less)], ['Ausgegeben', exact(s)], est > 0 && ['Davon geschätzt, auf Reisen', exact(est)], b > 0 && ['Budget', exact(b)], b > 0 && [s > b ? 'Über Budget' : 'Noch frei', exact(Math.abs(b - s)), s > b ? 'warn' : '']]),
+      c.id !== OPEN && !general && !pb && amountField('b-' + c.id, 'Budget pro Monat', c.b, n => { c.b = n; }),
+      latest(c.id, S.tx.filter(t => t.d.startsWith(ui.month) && catOf(S, t) === c).sort((p, q) => p.a - q.a))], inner);
+  };
+  const group = ({ c, kids, s, b }, i) => {
+    const over = kids.filter(tooMuch), est = [c, ...kids].reduce((n, z) => n + (x.est.get(z.id) || 0), 0), sum = lim.kids(c), direct = spent(c) || (pb && budget(c));
+    return fold('m-' + c.id, i, [line(c.n, chf(s)), b > 0 && bar(s / b, s > b, `${c.n}: ${Math.round(s / b * 100)} Prozent des Budgets`), budgetLine(s, b, 'Budget'), over.length > 0 && s <= b && [h('br'), h('span', { class: 'warn' }, over.length === 1 ? `${over[0].n} über Budget` : `${over.length} Unterkategorien über Budget`)], guess(est, b)], () => [
+      h('div', { class: 'card group' }, byOver([...kids].sort((p, q) => (spent(q) || budget(q) ? 1 : 0) - (spent(p) || budget(p) ? 1 : 0)), tooMuch).map(z => single(z, 0, true)), direct ? single(c, 0, true, true) : null),
+      !pb && [amountField('b-' + c.id, `Budget für «${c.n}» zusammen`, c.b, n => { if (n && n < sum) throw new Fail('b-' + c.id, `Mindestens ${exact(sum)}, so viel haben die Unterkategorien`); c.b = n; }), sum > 0 && sum > c.b && h('p', { class: 'side' }, `Es gilt die Summe der Unterkategorien, ${chf(sum)}.`)]]);
+  };
   return { x,
     open: x.open > 0 && h('section', { class: 'list', 'data-k': 'offen' }, goCard('offen', 0, [h('span', { class: 'name' }, 'Buchungen zuordnen'), h('br'), h('span', { class: 'side' }, x.open === 1 ? '1 Buchung hat noch keine Kategorie' : `${x.open} Buchungen haben noch keine Kategorie`)], { tab: 'buchungen', cat: OPEN, q: '', span: 'monat' })),
     budget: h('section', { 'data-k': 'budget' }, h('h2', {}, 'Budget'),
       total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(all)), bar(all / total, all > total, 'Anteil des Budgets'), budgetLine(all, total, 'Budget')))),
       Math.abs(x.shift) >= 100 && h('p', { class: 'side', 'data-k': 'verschoben' }, x.shift > 0 ? `${chf(x.shift)} davon hast du in einem anderen Monat bezahlt (Reise).` : `${chf(-x.shift)} aus diesem Monat zählen hier nicht (Reise).`),
       tax && tax.a > 0 && +ui.month.slice(5) >= tax.m && h('p', {}, `Diesen Monat für Steuern zurücklegen: ${chf(tax.a)}`),
-      h('div', { class: 'list' }, shown.map((c, i) => {
-        const s = spent(c), b = budget(c), est = x.est.get(c.id) || 0, less = c === travelCat(S) ? x.minus : 0;
-        return fold('m-' + c.id, i, [line(c.n, chf(s)), b > 0 && bar(s / b, s > b, `${c.n}: ${Math.round(s / b * 100)} Prozent des Budgets`), budgetLine(s, b, 'Budget'), est > 0 && [b > 0 && h('br'), h('span', { class: 'side' }, `davon ${chf(est)} geschätzt`)]], () => {
-          const tx = S.tx.filter(t => t.d.startsWith(ui.month) && catOf(S, t).id === c.id).sort((p, q) => p.a - q.a);
-          return [pairs([less !== 0 && ['Gebucht', exact(s + less)], less !== 0 && ['Alltag und Restguthaben', exact(-less)], ['Ausgegeben', exact(s)], est > 0 && ['Davon geschätzt, auf Reisen', exact(est)], b > 0 && ['Budget', exact(b)], b > 0 && [s > b ? 'Über Budget' : 'Noch frei', exact(Math.abs(b - s)), s > b ? 'warn' : '']]),
-            c.id === OPEN ? null : pb ? h('p', { class: 'side' }, `Das Budget kommt aus deiner Planung ${year}.`) : amountField('b-' + c.id, 'Budget pro Monat', c.b, n => { c.b = n; }),
-            tx.length > 0 && [h('h3', {}, tx.length > 5 ? 'Grösste Buchungen' : 'Buchungen'), pairs(tx.slice(0, 5).map(t => [showDate(t.d).slice(0, 6) + ' ' + t.t.slice(0, 60), exact(-t.a)]))],
-            tx.length > 0 && plainBtn('alle-' + c.id, 'Alle ansehen', () => go({ tab: 'buchungen', cat: c.id, q: '', span: 'monat' }), 'link')];
-        });
-      })),
-      idle.length > 0 && !ui.empty && plainBtn('leere', `${many(idle.length, 'weitere Kategorie', 'weitere Kategorien')} ohne Ausgaben anzeigen`, () => settle({ empty: true }), 'link'),
+      h('div', { class: 'list' }, shown.map((u, i) => u.kids.length ? group(u, i) : single(u.c, i))),
+      hidden > 0 && !ui.empty && plainBtn('leere', `${many(hidden, 'weitere Kategorie', 'weitere Kategorien')} ohne Ausgaben anzeigen`, () => settle({ empty: true }), 'link'),
       h('p', { class: 'side', style: 'margin-top:14px' }, pb ? `Die Budgets kommen aus deiner Planung ${year}.` : 'Klappe eine Kategorie auf, um ihr Budget einzutragen. Es gilt für alle Monate, ausser in Jahren mit einer Planung.')),
     rest: [inv.length > 0 && h('section', { 'data-k': 'anlage' }, h('h2', {}, 'Zurückgelegt'), h('p', { class: 'side' }, 'Zählt nicht als Ausgabe, ist aber nicht mehr auf dem Bankkonto.'), h('div', { class: 'list' }, inv.map((c, i) => { const v = -x.by.get(c.id) || 0, plan = pb?.get(c.id) || 0;
       return goCard('a-' + c.id, i, [line(c.n, chf(v)), plan > 0 && [bar(v / plan, false, 'Anteil des Plans'), h('span', { class: 'side' }, `geplant ${chf(plan)}`)]], { tab: 'buchungen', cat: c.id, q: '', span: 'monat' }); }))),
@@ -342,16 +369,17 @@ function monthParts() {
 const SORTS = [['neu', 'Neueste zuerst'], ['alt', 'Älteste zuerst'], ['gross', 'Grösster Betrag']];
 function viewTx() {
   const q = ui.q.trim().toLowerCase(), pre = ui.span === 'monat' ? ui.month : ui.span === 'jahr' ? ui.month.slice(0, 4) : '';
-  const list = S.tx.filter(t => t.d.startsWith(pre) && (!q || t.t.toLowerCase().includes(q) || money(t.a).includes(q)) && (!ui.cat || catOf(S, t).id === ui.cat || ui.ask?.id === t.id))
+  const list = S.tx.filter(t => t.d.startsWith(pre) && (!q || t.t.toLowerCase().includes(q) || money(t.a).includes(q)) && (!ui.cat || inCat(ui.cat, catOf(S, t)) || ui.ask?.id === t.id))
     .sort((a, b) => ui.sort === 'gross' ? Math.abs(b.a) - Math.abs(a.a) : (ui.sort === 'alt' ? 1 : -1) * a.d.localeCompare(b.d));
-  const used = S.cats.filter(c => c.id === ui.cat || S.tx.some(t => t.d.startsWith(pre) && catOf(S, t).id === c.id));
+  const seen = new Set(S.tx.filter(t => t.d.startsWith(pre)).map(t => catOf(S, t).id)), used = catGroups(['aus', 'ein', 'anlage', 'neutral'], c => c.id === ui.cat || seen.has(c.id)), now = ui.cat ? used.find(g => g.id === ui.cat) || used.find(g => g.list.some(([c]) => inCat(ui.cat, c))) : null, filter = v => settle({ cat: v, ask: null, limit: 100 });
   return { key: 'tx-' + ui.span, period: ui.span === 'alle' ? null : [ui.span === 'monat' ? showMonth(ui.month) : ui.month.slice(0, 4), n => settle({ month: shiftMonth(ui.month, ui.span === 'monat' ? n : n * 12), ask: null, limit: 100 })],
-    label: ui.cat ? `Summe ${S.cats.find(c => c.id === ui.cat)?.n}` : 'Summe', number: chf(list.reduce((n, t) => n + t.a, 0)), sub: many(list.length, 'Buchung', 'Buchungen'),
+    label: ui.cat ? `Summe ${catName(ui.cat)}` : 'Summe', number: chf(list.reduce((n, t) => n + t.a, 0)), sub: many(list.length, 'Buchung', 'Buchungen'),
     top: segments('span', ui.span, [['monat', 'Monat'], ['jahr', 'Jahr'], ['alle', 'Alle']], v => go({ span: v })),
     body: [h('section', {}, h('div', { class: 'row', style: 'flex-wrap:nowrap;margin-top:0' }, h('input', { type: 'search', placeholder: 'Suchen', 'aria-label': 'Buchungen durchsuchen', 'data-k': 'q', value: ui.q, oninput: e => settle({ q: e.target.value, limit: 100 }) }),
       h('div', { class: 'pop' }, h('button', { type: 'button', class: 'btn', 'aria-label': 'Sortierung', 'aria-expanded': String(ui.pop === 'sort'), 'data-k': 'sort', style: 'padding:9px 12px;display:grid', onclick: () => settle({ pop: ui.pop ? '' : 'sort' }) }, icon('sort')),
         h('div', { class: ui.pop === 'sort' ? 'open' : '', inert: ui.pop !== 'sort' }, SORTS.map(([id, n]) => h('button', { type: 'button', 'data-k': 'sort-' + id, 'aria-pressed': String(ui.sort === id), onclick: () => settle({ sort: id, pop: '' }) }, n, ui.sort === id && icon('check')))))),
-      used.length > 1 && h('div', { class: 'swipe', style: 'margin-top:14px' }, chips('fc', ui.cat, [['', 'Alle'], ...used.map(c => [c.id, c.n])], v => settle({ cat: v, ask: null, limit: 100 })))),
+      used.length > 1 && h('div', { class: 'swipe', style: 'margin-top:14px' }, chips('fc', now ? now.id : ui.cat, [['', 'Alle'], ...used.map(g => [g.id, g.n])], filter)),
+      now?.list.length > 1 && h('div', { class: 'swipe', style: 'margin-top:8px', 'data-k': 'fc-unter' }, chips('fu', ui.cat, [[now.id, 'Alles'], ...now.list.map(([c, n]) => [c.id, n])], filter))),
     h('section', { style: 'margin-top:24px' }, h('div', {}, status('list')), !list.length && h('p', {}, 'Keine Buchungen gefunden.'),
       ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true))) : days(list.slice(0, ui.limit)),
       list.length > ui.limit && h('div', { class: 'row' }, plainBtn('mehr', 'Mehr anzeigen', () => settle({ limit: ui.limit + 100 }))))] };
@@ -367,7 +395,7 @@ function txCard(t, i, date) {
   const c = catOf(S, t);
   return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(t.a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + c.n)], () => {
     const ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && hasWord(x.t.toLowerCase(), w)).length : 0;
-    return [h('p', { class: 'any' }, t.t || 'Ohne Text'), h('h3', {}, 'Kategorie'), chips('tc-' + t.id, c.id, S.cats.map(x => [x.id, x.n]), v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)),
+    return [h('p', { class: 'any' }, t.t || 'Ohne Text'), h('h3', {}, 'Kategorie'), catPick('tc-' + t.id, c.id, ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)),
       ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle Buchungen, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
         h('label', { class: 'field' }, h('span', {}, 'Text'), h('input', { 'data-k': 'askw', class: ui.err?.k === 'askw' ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': ui.err?.k === 'askw' ? 'true' : undefined, value: ui.ask.w, oninput: e => { ui.ask.w = e.target.value; ui.err = null; render(); } }), status('askw')),
         h('div', { class: 'row', style: 'margin-top:10px' }, action('regel', 'Regel speichern', async step => {
@@ -403,14 +431,14 @@ function viewPlan() {
     top: segments('part', ui.part, [['uebersicht', 'Übersicht'], ['posten', 'Posten'], ['vergleich', 'Vergleich']], v => go({ part: v })), body: part({ y, p, rows, T, taxes, rest, inv, cat }) };
 }
 function viewPlanStart(y, period) {
-  const cat = id => S.cats.some(c => c.id === id), base = basisMonths(S), ref = refMonths(S), daily = ref.length ? ref : base, prev = Object.keys(S.plans).filter(k => k < y).sort().at(-1), budgets = S.cats.filter(c => c.k === 'aus' && c.b > 0);
+  const cat = id => S.cats.some(c => c.id === id), base = basisMonths(S), ref = refMonths(S), daily = ref.length ? ref : base, prev = Object.keys(S.plans).filter(k => k < y).sort().at(-1), own = limits(S, c => c.b), budgets = S.cats.filter(c => c.k === 'aus' && own.rest(c) > 0);
   const create = (items, note, more) => async step => { await step(1); S.plans[y] = { start: 0, goal: 0, tax: noTax(), ...more, items: items.map(i => ({ id: uid(), ...i })) }; if (S.exam) linkPlan(S); save(); go({ part: 'posten', note }); };
   const way = (k, title, text, fn, main) => h('div', { class: 'card pad in', 'data-k': 'way-' + k }, h('h3', {}, title), h('p', { class: 'side' }, text), h('div', { class: 'row' }, action(k, 'Damit beginnen', fn, main)));
   return { key: 'plan-neu-' + y, period, label: 'Noch keine Planung für', number: y, sub: 'Wähle einen Ausgangspunkt. Alles lässt sich danach ändern.', body: h('section', { class: 'list' },
     base.length > 0 && [way('w-alltag', 'Alltagsausgaben aus meinen Buchungen', `Lebensmittel, Freizeit und Ähnliches kommen als Durchschnitt (${monthSpan(daily[0], daily.at(-1))}). Lohn und Fixkosten planst du neu. Passt, wenn sich dein Einkommen oder deine Wohnsituation ändert.`, step => create(suggestDaily(S), 'Die Alltagsausgaben sind Durchschnitte, gerundet auf 5 Franken. Trag jetzt Lohn und Fixkosten ein und entferne, was du nicht brauchst.')(step), true),
       way('w-alles', 'Alles aus meinen Buchungen', `Auch Einnahmen und Fixkosten bleiben wie bisher (${monthSpan(base[0], base.at(-1))}).` + (base.length < 12 ? ' Es ist weniger als ein Jahr vorhanden, Jahresrechnungen können also fehlen.' : ''), step => create(suggest(S), 'Der Vorschlag beruht auf Durchschnitten, gerundet auf 5 Franken. Prüfe jeden Posten und ergänze, was noch fehlt.')(step))],
     way('w-vorlage', 'Vorlage mit üblichen Posten', 'Eine Liste zum Ausfüllen, von Miete bis Ferien.', step => create(templateFor(S).filter(([, c]) => cat(c)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 })), 'Trag jetzt die Beträge ein und entferne, was du nicht brauchst.')(step), !base.length),
-    budgets.length > 0 && way('w-budget', 'Meine Monatsbudgets', 'Übernimmt die Beträge aus der Ansicht «Rückblick».', step => create(budgets.map(c => ({ n: c.n, c: c.id, a: c.b, r: 1, m: 1, e: 12 })), 'Ergänze noch Einnahmen und Jahresrechnungen.')(step)),
+    budgets.length > 0 && way('w-budget', 'Meine Monatsbudgets', 'Übernimmt die Beträge aus der Ansicht «Rückblick».', step => create(budgets.map(c => ({ n: c.n, c: c.id, a: own.rest(c), r: 1, m: 1, e: 12 })), 'Ergänze noch Einnahmen und Jahresrechnungen.')(step)),
     prev && way('w-vorjahr', `Planung ${prev} fortsetzen`, 'Übernimmt laufende Posten, Kontostand und Steuerrückstellung.', step => { const o = S.plans[prev], end = planMonths(S, prev)[11]; return create(nextItems(o.items), 'Kontostand und Steuerrückstellung stammen aus der Vorschau des alten Plans, bitte anpassen.', { start: end.bal, tax: { a: o.tax.a, m: 1, s: end.tax } })(step); }),
     way('w-leer', 'Leer beginnen', 'Du trägst alles selbst ein.', step => create([], '')(step))) };
 }
@@ -451,9 +479,9 @@ function planOverview({ y, p, rows, T, taxes, rest, inv, cat }) {
 }
 function planItems({ y, p, T, cat }) {
   const group = (k, title, first, text) => {
-    const list = p.items.filter(i => cat(i.c).k === k), cats = catList([k]);
+    const list = p.items.filter(i => cat(i.c).k === k), cats = catList([k]), sorted = k !== 'aus' ? [{ n: '', list }] : catGroups(['aus']).map(g => ({ n: g.list.length > 1 || g.list[0][0].top || g.id === OPEN ? g.n : 'Ohne Oberkategorie', list: list.filter(i => g.list.some(([c]) => c.id === i.c)) })).filter(g => g.list.length);
     if (!cats.length) return null;
-    return h('section', { 'data-k': 'g-' + k }, h('h2', {}, title), text && h('p', { class: 'side' }, text), h('div', { class: 'list' }, list.map((i, n) => {
+    return h('section', { 'data-k': 'g-' + k }, h('h2', {}, title), text && h('p', { class: 'side' }, text), sorted.map(({ n: head, list }) => [head && h('h3', {}, head), h('div', { class: 'list', 'data-k': `pl-${k}-${head}` }, list.map((i, n) => {
       const id = 'i-' + i.id, when = i.r === 12 ? `einmal, im ${MONTHS[i.m - 1]}` : RHYTHM.find(r => r[0] === i.r)[1] + (i.m > 1 || i.e < 12 ? `, ${MONTHS[i.m - 1]} bis ${MONTHS[i.e - 1]}` : '');
       return fold(id, n, [line(i.n || 'Neuer Posten', i.a ? chf(i.a) : 'Betrag fehlt'), h('span', { class: 'side' }, when)], () => [
         h('div', { class: 'fields' }, field('pn-' + i.id, 'Bezeichnung', i.n, v => { i.n = tidy(v); }), amountField('pa-' + i.id, 'Betrag', i.a, v => { i.a = v; }),
@@ -461,10 +489,10 @@ function planItems({ y, p, T, cat }) {
           i.c === 'lohn' && i.r === 1 && i.a > 0 && !p.items.some(z => z.c === 'lohn' && /, ab \d+\. /.test(z.n)) && pick('pd-' + i.id, `Erster Arbeitstag im ${MONTHS[i.m - 1]}`, 1, DAYS.slice(0, daysIn(y, i.m)), v => {
             if (+v === 1) return; p.items.unshift({ id: uid(), ...firstPay(i.a, y, i.m, +v) }); if (i.m === 12) p.items = p.items.filter(z => z !== i); else i.m++; ok('plan', 'Erster Lohn anteilig eingetragen');
           })),
-        cats.length > 1 && [h('h3', {}, 'Kategorie'), chips('pc-' + i.id, i.c, cats, v => commit('pc-' + i.id, () => { i.c = v; })), h('div', {}, status('pc-' + i.id))],
+        cats.length > 1 && [h('h3', {}, 'Kategorie'), catPick('pc-' + i.id, i.c, [k], v => commit('pc-' + i.id, () => { i.c = v; })), h('div', {}, status('pc-' + i.id))],
         pairs([['Im ganzen Jahr', exact(yearSum(i)), 'sum']]),
         plainBtn('del-' + i.id, 'Posten entfernen', () => { p.items = p.items.filter(z => z !== i); if (save()) ok('g-' + k, 'Entfernt'); settle({ open: '' }); }, 'link')]);
-    })), h('div', { class: 'row' }, plainBtn('add-' + k, 'Posten hinzufügen', () => { const id = uid(); p.items.push({ id, n: '', c: (cats.find(c => c[0] === first) || cats[0])[0], a: 0, r: k === 'aus' ? 12 : 1, m: 1, e: 12 }); save(); settle({ open: 'i-' + id, shut: ui.open }); $k('pn-' + id)?.focus(); }), status('g-' + k)));
+    }))]), h('div', { class: 'row' }, plainBtn('add-' + k, 'Posten hinzufügen', () => { const id = uid(); p.items.push({ id, n: '', c: (cats.find(c => c[0] === first) || cats[0])[0], a: 0, r: k === 'aus' ? 12 : 1, m: 1, e: 12 }); save(); settle({ open: 'i-' + id, shut: ui.open }); $k('pn-' + id)?.focus(); }), status('g-' + k)));
   };
   return [jobCard(p, T, cat, y), h('div', {}, status('plan')), group('ein', 'Einnahmen', 'lohn'), group('aus', 'Ausgaben', OPEN), group('anlage', 'Sparen und anlegen', 'anlegen', 'Das Geld verlässt dein Bankkonto, zählt aber nicht als Ausgabe.'), group('neutral', 'Umbuchungen auf eigene Konten', 'umbuchung', 'Zum Beispiel in die Säule 3a. Sie senken den Kontostand, zählen aber nicht als Ausgabe.')];
 }
@@ -479,9 +507,12 @@ function planCompare({ y, p }) {
     for (const i of p.items) plan.set(i.c, plan.get(i.c) + due(i, m));
   }
   const group = (k, title) => {
-    const list = S.cats.filter(c => c.k === k).map(c => [c, plan.get(c.id), (k === 'ein' ? 1 : -1) * real.get(c.id) || 0]).filter(([, a, b]) => a || b);
-    return list.length > 0 && h('section', { 'data-k': 'v-' + k }, h('h2', {}, title), h('div', { class: 'list' }, list.map(([c, a, b], i) => fold('c-' + c.id, i, [line(c.n, chf(b)), a > 0 && bar(b / a, k === 'aus' && b > a, 'Anteil des Plans'),
-      !a ? h('span', { class: k === 'aus' ? 'warn' : 'side' }, 'Nicht geplant') : k === 'aus' ? budgetLine(b, a, 'Plan') : h('span', { class: 'side' }, `geplant ${chf(a)}`)], () => [pairs([['Geplant', exact(a)], ['Tatsächlich', exact(b)], est.get(c.id) > 0 && ['Davon geschätzt, auf Reisen', exact(est.get(c.id))], ['Abweichung', exact(b - a, true), 'sum']])]))));
+    const real1 = c => (k === 'ein' ? 1 : -1) * real.get(c.id) || 0, put = (id, n, list) => ({ id, n, a: list.reduce((z, [c]) => z + plan.get(c.id), 0), b: list.reduce((z, [c]) => z + real1(c), 0), est: list.reduce((z, [c]) => z + (est.get(c.id) || 0), 0), parts: list.length > 1 ? list.filter(([c]) => plan.get(c.id) || real1(c)) : [] });
+    const list = (k === 'aus' ? catGroups(['aus']) : S.cats.filter(c => c.k === k).map(c => ({ id: c.id, n: c.n, list: [[c, c.n]] }))).map(g => put(g.id.replace(/^g:/, ''), g.n, g.list)).filter(g => g.a || g.b || g.parts.length);
+    return list.length > 0 && h('section', { 'data-k': 'v-' + k }, h('h2', {}, title), h('div', { class: 'list' }, list.map(({ id, n, a, b, est, parts }, i) => fold('c-' + id, i, [line(n, chf(b)), a > 0 && bar(b / a, k === 'aus' && b > a, 'Anteil des Plans'),
+      !a ? h('span', { class: k === 'aus' ? 'warn' : 'side' }, 'Nicht geplant') : k === 'aus' ? budgetLine(b, a, 'Plan') : h('span', { class: 'side' }, `geplant ${chf(a)}`)], () => [
+      parts.length > 0 && pairs(parts.map(([c, name]) => [[name, plan.get(c.id) ? [h('br'), h('span', { class: 'side' }, `geplant ${chf(plan.get(c.id))}`)] : null], chf(real1(c))])),
+      pairs([['Geplant', exact(a)], ['Tatsächlich', exact(b)], est > 0 && ['Davon geschätzt, auf Reisen', exact(est)], ['Abweichung', exact(b - a, true), 'sum']])]))));
   };
   return [h('section', {}, h('p', {}, `${upto === 1 ? 'Januar' : 'Januar bis ' + MONTHS[upto - 1]}, nach deinen importierten Buchungen. Der letzte Monat ist vielleicht noch nicht vollständig.`)), group('aus', 'Ausgaben'), group('anlage', 'Sparen und anlegen'), group('ein', 'Einnahmen')];
 }
@@ -507,8 +538,27 @@ function viewWorth() {
 }
 
 /* ---------- Einstellungen ---------- */
+const topOptions = () => [['', 'Keine'], ...topsOf(S).filter(c => canHold(S, c)).map(c => [c.id, c.n])];
+const newTop = () => ui.newTop === '*' || topOptions().some(o => o[0] === ui.newTop) ? ui.newTop : '';
+function dropCat(c) {
+  const y = Object.keys(S.plans).find(k => S.plans[k].items.some(z => z.c === c.id));
+  if (y) return fail(new Fail('cd-' + c.id, `Wird in der Planung ${y} verwendet. Gib den Posten dort zuerst eine andere Kategorie.`));
+  for (const z of kidsOf(S, c)) delete z.p;
+  S.cats = S.cats.filter(z => z !== c); S.rules = S.rules.filter(r => r.c !== c.id); for (const t of S.tx) if (t.c === c.id) delete t.c; delete S.home[c.id];
+  if (save()) ok('kat', `«${c.n}» entfernt`); settle({ open: '', sub: '' });
+}
+function catSettings() {
+  const edit = c => [field('cn-' + c.id, 'Name', c.n, v => { if (!tidy(v)) throw new Fail('cn-' + c.id, 'Bitte einen Namen eingeben', v); c.n = tidy(v); }),
+    c.k === 'aus' && !c.top && c.id !== OPEN && pick('cp-' + c.id, 'Oberkategorie', c.p || '', topOptions(), v => { if (v) c.p = v; else delete c.p; ui.open = ui.sub = ''; return { k: 'kat', text: `«${c.n}» ${v ? `gehört zu «${catName(v)}»` : 'hat keine Oberkategorie'}` }; })];
+  const drop = c => [OPEN, 'ein'].includes(c.id) ? h('p', { class: 'side' }, 'Diese Kategorie braucht die App, sie lässt sich nur umbenennen.')
+    : sure('cd-' + c.id, c.top ? 'Oberkategorie entfernen' : 'Kategorie entfernen', kidsOf(S, c).length ? `«${c.n}» entfernen? Die Unterkategorien und ihre Buchungen bleiben.` : `«${c.n}» entfernen? Ihre Buchungen bleiben erhalten und werden neu zugeordnet.`, 'Entfernen', () => dropCat(c));
+  const one = (c, i, inner) => fold('k-' + c.id, i, h('span', { class: 'name' }, c.n), () => [edit(c), drop(c)], inner), set = (k, i, n, list, own) => fold(k, i, [h('span', { class: 'name' }, n), h('br'), h('span', { class: 'side' }, list.length === 1 && !own ? list[0].n : many(list.length, own ? 'Unterkategorie' : 'Kategorie', own ? 'Unterkategorien' : 'Kategorien'))], () => [own && edit(own), list.length > 0 && h('div', { class: 'card group' }, list.map(c => one(c, 0, true))), own && drop(own)]);
+  const loose = looseOf(S), kind = k => S.cats.filter(c => c.k === k);
+  return [loose.length > 0 && h('section', { 'data-k': 'kat-lose' }, h('h2', {}, 'Ohne Oberkategorie'), h('p', { class: 'side' }, 'Klappe eine Kategorie auf und wähle, wohin sie gehört.'), h('div', { class: 'list' }, loose.map((c, i) => one(c, i)))),
+    h('section', { 'data-k': 'kat-liste' }, h('h2', {}, 'Kategorien'), h('div', {}, status('kat')), h('div', { class: 'list' }, topsOf(S).map((c, i) => set('k-' + c.id, i, c.n, kidsOf(S, c), c)), ['ein', 'anlage'].map((k, i) => kind(k).length > 0 && set('kg-' + k, 6 + i, KINDS[k], kind(k))), set('kg-aussen', 8, 'Ausserhalb', [...S.cats.filter(c => c.id === OPEN), ...kind('neutral')])))];
+}
 function viewSettings() {
-  const kinds = { ein: 'Einnahme', aus: 'Ausgabe', anlage: 'Sparen und anlegen', neutral: 'Zählt nicht mit' }, fixed = [OPEN, 'ein'], bad = ui.err?.k === 'cat-neu';
+  const kinds = { ein: 'Einnahme', aus: 'Ausgabe', anlage: 'Sparen und anlegen', neutral: 'Zählt nicht mit' }, bad = ui.err?.k === 'cat-neu';
   return { key: 'set', label: 'Gespeicherte Buchungen', number: String(S.tx.length).replace(/\B(?=(\d{3})+$)/g, "'"), sub: typeof syncCfg === 'function' && syncCfg() ? 'Auf diesem Gerät, verschlüsselt abgeglichen' : 'Nur auf diesem Gerät', body: [
     refSetting(),
     h('section', {}, h('h2', {}, 'Sicherung'), h('p', {}, 'Löschst du im Browser die Websitedaten, sind auch deine Buchungen weg. Speichere deshalb nach jedem Import eine Sicherung. Sie ist nicht verschlüsselt, also behandle sie wie deinen Kontoauszug.'),
@@ -533,18 +583,12 @@ function viewSettings() {
       const n = S.tx.filter(t => t.i === x.id).length;
       return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
     })), h('div', {}, status('importe'))),
-    h('section', {}, h('h2', {}, 'Kategorien'), h('div', { class: 'list' }, S.cats.map((c, i) => fold('k-' + c.id, i, [h('span', { class: 'name' }, c.n), h('br'), h('span', { class: 'side' }, kinds[c.k])], () => [
-      field('cn-' + c.id, 'Name', c.n, v => { if (!tidy(v)) throw new Fail('cn-' + c.id, 'Bitte einen Namen eingeben', v); c.n = tidy(v); }),
-      fixed.includes(c.id) ? h('p', { class: 'side' }, 'Diese Kategorie braucht die App, sie lässt sich nur umbenennen.') : sure('cd-' + c.id, 'Kategorie entfernen', `«${c.n}» entfernen? Ihre Buchungen bleiben erhalten und werden neu zugeordnet.`, 'Entfernen', () => {
-        const y = Object.keys(S.plans).find(k => S.plans[k].items.some(z => z.c === c.id));
-        if (y) return fail(new Fail('cd-' + c.id, `Wird in der Planung ${y} verwendet. Gib den Posten dort zuerst eine andere Kategorie.`));
-        S.cats = S.cats.filter(z => z !== c); S.rules = S.rules.filter(r => r.c !== c.id); for (const t of S.tx) if (t.c === c.id) delete t.c; delete S.home[c.id];
-        if (save()) ok('kat', `«${c.n}» entfernt`); settle({ open: '' });
-      })]))), h('div', {}, status('kat')),
-      h('h3', {}, 'Neue Kategorie'), h('div', { class: 'card pad' }, h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { 'data-k': 'cat-neu', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('cat-neu')), chips('nk', ui.newKind, Object.entries(kinds), v => settle({ newKind: v })),
+    catSettings(),
+    h('section', { 'data-k': 'kat-neu' }, h('h2', {}, 'Neue Kategorie'), h('div', { class: 'card pad' }, h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { 'data-k': 'cat-neu', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('cat-neu')), chips('nk', ui.newKind, Object.entries(kinds), v => settle({ newKind: v })),
+        ui.newKind === 'aus' && h('label', { class: 'field' }, h('span', {}, 'Oberkategorie'), h('span', { class: 'pick' }, h('select', { 'data-k': 'nk-top', value: newTop(), onchange: e => settle({ newTop: e.target.value }) }, [...topOptions(), ['*', 'Ist selbst eine Oberkategorie']].map(([v, n]) => h('option', { value: v, 'data-k': 'o' + v }, n))), icon('down'))),
         h('div', { class: 'row' }, action('cat-add', 'Hinzufügen', async () => {
-          const f = $k('cat-neu'), n = tidy(f.value); if (!n) throw new Fail('cat-neu', 'Bitte einen Namen eingeben');
-          S.cats.push({ id: 'k' + Date.now().toString(36), n, k: ui.newKind, b: 0 }); f.value = ''; return save() || demo ? 'Hinzugefügt' : null;
+          const f = $k('cat-neu'), n = tidy(f.value), to = ui.newKind === 'aus' ? newTop() : ''; if (!n) throw new Fail('cat-neu', 'Bitte einen Namen eingeben');
+          S.cats.push({ id: 'k' + uid(), n, k: ui.newKind, b: 0, ...(to === '*' ? { top: true } : to ? { p: to } : {}) }); f.value = ''; return save() || demo ? 'Hinzugefügt' : null;
         }, true)))),
     h('section', {}, h('h2', {}, 'Eigene Regeln'), !S.rules.length && h('p', { class: 'side' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet die App selbst zu.'),
       h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, S.cats.find(c => c.id === r.c)?.n)], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
@@ -569,7 +613,7 @@ function sureRestore() {
 /* ---------- Beispiel mit erfundenen Daten ---------- */
 function startDemo() {
   demo = true; S = emptyState();
-  const plan = { wohnen: 1600, lebensmittel: 550, restaurant: 200, verkehr: 150, gesundheit: 420, telekom: 80, abos: 40, freizeit: 120, einkauf: 200 };
+  const plan = { wohnen: 1600, lebensmittel: 550, restaurant: 200, verkehr: 150, gesundheit: 420, telekom: 80, person: 400, abos: 40, freizeit: 120, einkauf: 200 };
   for (const c of S.cats) c.b = (plan[c.id] || 0) * 100;
   const now = thisMonth();
   for (let i = 5; i >= 0; i--) {
@@ -585,7 +629,7 @@ function startDemo() {
   addTx(S.tx, [['06', 'Café Beispiel', -1840], ['07', 'Restaurant Sonne', -6250], ['13', 'Pizzeria Beispiel', -4480], ['20', 'Restaurant Sonne', -7120], ['14', 'Zalando Bestellung', -18990], ['21', 'Theater Beispiel', -6800]].map(([d, t, a]) => ({ d: last + '-' + d, t, a })));
   /* Zehn Tage Ferien: zuhause fällt in dieser Zeit nichts an, bezahlt wird mit einer anderen Karte */
   const away = shiftMonth(now, -2), on = [away + '-10', away + '-19'];
-  S.tx = S.tx.filter(t => t.d < on[0] || t.d > on[1] || !HOME.includes(catOf(S, t).id));
+  S.tx = S.tx.filter(t => t.d < on[0] || t.d > on[1] || !isHome(S, catOf(S, t)));
   addTx(S.tx, [{ d: away + '-09', t: 'Überweisung Reisekarte Beispiel', a: -120000, c: 'reisen' }, { d: shiftMonth(away, -1) + '-18', t: 'EasyJet Beispielflug', a: -18600 }]);
   S.trips = [{ id: uid(), n: 'Lissabon', from: on[0], to: on[1], left: 8000, tx: { [S.tx.at(-1).id]: true } }];
   S.tx = S.tx.filter(t => t.d <= addDays(today(), -3));            // ein Auszug ist nie ganz aktuell

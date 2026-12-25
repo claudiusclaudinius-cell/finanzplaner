@@ -18,7 +18,7 @@ try:
         js("document.querySelector('[data-k=demo-an]').click()");time.sleep(2.5);shot(name+'-monat')
         js("demo=false;save();document.querySelector('[data-k=h-m-restaurant]').click()");time.sleep(1);shot(name+'-auf')
         for t in ['planung','buchungen','verlauf','einstellungen']:
-            js("document.querySelector('[data-k=menu]').click()");time.sleep(.7)
+            js("document.querySelector('[data-k=tab-mehr]').click()");time.sleep(.7)
             if t=='planung':shot(name+'-menu')
             js(f"document.querySelector('[data-k=nav-{t}]').click()");time.sleep(2.2);shot(name+'-'+t)
         n=js("return S.tx.length");c('POST',u+'/refresh',{});time.sleep(1);print('nach Neuladen',n,js("return S.tx.length"),'Fehler',js("return window.E||[]"),'Breite',js("return [document.documentElement.scrollWidth,innerWidth]"))

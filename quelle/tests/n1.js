@@ -17,8 +17,8 @@ A(/CHF\s100 über Budget/.test(await body()));A.equal(await k('card-m-wohnen').l
 // Buchungen: Suche, Regel, Filter bleibt sichtbar
 await S(()=>go({tab:'buchungen',cat:'offen',span:'monat',month:'2026-11'}));await w();const id=await S(()=>S.tx.find(t=>/Kiosk/.test(t.t)).id);await k('h-t-'+id).click();await w();await k(`tc-${id}-freizeit`).click();await w();A.equal(await k('askw').inputValue(),'Kiosk Muster');A(/Eine weitere passt/.test(await body()));
 await k('askw').fill('k');await k('regel').click();await w();A(/mindestens zwei Zeichen/.test(await body()));await k('askw').fill('kiosk');await k('regel').click();await w();A(/Regel gespeichert/.test(await body()));A.equal(await S(()=>S.tx.filter(t=>catOf(S,t).id=='freizeit').length),2);
-await k('fc-').click();await k('q').click();await p.keyboard.type('miGros');A.equal(await k('q').inputValue(),'miGros');await w();A.equal(await p.locator('main .card').count(),2);await k('q').fill('');
-await k('sort').click();await w();await k('sort-gross').click();await w();A(/Lohn/.test(await p.locator('main .card').first().innerText()));
+await k('fc-').click();await k('q').click();await p.keyboard.type('miGros');A.equal(await k('q').inputValue(),'miGros');await w();A.equal(await p.locator('main .group > .card').count(),2);await k('q').fill('');
+await k('sort').click();await w();await k('sort-gross').click();await w();A(/Lohn/.test(await p.locator('main .group > .card').first().innerText()));
 await k('sort').click();await p.keyboard.press('Escape');await w();A.equal(await S(()=>ui.pop+document.activeElement.dataset.k),'sort');
 await k('span-alle').click();await w();A(/9 Buchungen/.test(await body()));A.equal(await k('period').count(),0);
 // Menü

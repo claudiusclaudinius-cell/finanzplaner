@@ -537,8 +537,9 @@ function planHints(s, y) {
   return { months, by };
 }
 function examGaps(s) {
-  const by = new Map();
-  for (const { c, a } of refDaily(s).rows) { const find = id => s.exam.items.find(i => i.r === 1 && i.id === id), i = find('leben-' + c.id) || (c.p && find('leben-' + c.p)) || find('leben-alltag'); if (i) by.set(i, (by.get(i) || 0) + a); }
+  const by = new Map(), pass = s.exam.items.some(i => i.id === LEARN_PASS.id);
+  for (const { c, a } of refDaily(s).rows) { if (pass && isMobility(s, c.id)) continue;      // das Abo ersetzt die bisherigen Fahrkosten
+    const find = id => s.exam.items.find(i => i.r === 1 && i.id === id), i = find('leben-' + c.id) || (c.p && find('leben-' + c.p)) || find('leben-alltag'); if (i) by.set(i, (by.get(i) || 0) + a); }
   return [...by].map(([i, a]) => ({ id: i.id, n: i.n, now: i.a, a, put: () => { i.a = a; } })).filter(g => refFar(g.now, g.a));
 }
 /* Vorschlag für die Planung: Alltag aus dem Referenzzeitraum, Einnahmen und Fixkosten aus den letzten zwölf Monaten, damit Jahresrechnungen nicht fehlen */
@@ -609,11 +610,17 @@ const monthNo = m => +m.slice(0, 4) * 12 + +m.slice(5), gapOf = (a, b) => monthN
 const EXAM_COSTS = [['leben-wohnen', 'Wohnen', 1], ['leben-lebensmittel', 'Lebensmittel', 1], ['leben-gesundheit', 'Krankenkasse und Gesundheit', 1], ['leben-alltag', 'Übriger Alltag', 1], ['unfall', 'Unfalldeckung der Krankenkasse', 1],
   ['gebuehr', 'Prüfungsgebühr', 0], ['kurs', 'Vorbereitungskurs', 0], ['buecher', 'Bücher und Skripte', 0], ['ahv', 'AHV-Beitrag ohne Anstellung', 0], ['reserve', 'Reserve', 0]];
 const latestPlan = s => Object.keys(s.plans).filter(y => s.plans[y].items.some(i => i.a > 0 && s.cats.some(c => c.id === i.c && c.k === 'aus'))).sort().at(-1);
-/* Monatliche Lebenskosten aus der Jahresplanung: ohne Steuern, Umzug und Kosten, die nur mit der Stelle anfallen */
+/* ZVV-Abo der Lernzeit: Zonen 110 (zählt doppelt) und 121, also 3 Zonen, 2. Klasse, Erwachsene, CHF 1237 im Jahr (Tarif ab 13.12.2026) */
+const LEARN_PASS = { id: 'leben-zvv', n: 'ZVV-Abo, 3 Zonen', a: 10500, r: 1 };
+const isMobility = (s, id) => [id, s.cats.find(c => c.id === id)?.p].some(x => ['verkehr', 'oev', 'arbeitsweg'].includes(x));
+/* Fahrkosten der Arbeitszeit: alles unter Arbeitsweg und jedes ÖV-Abo, auch ein grosser Jahresbetrag unter «ÖV». Halbtax, Billette und Abos anderer Art bleiben. */
+const isCommute = (s, i) => i.n === 'Arbeitsweg' || (isMobility(s, i.c) && !/halbtax|billet|ticket|mobility|velo|bike|parkplatz/i.test(i.n) && (i.c === 'arbeitsweg' || (i.c === 'oev' && i.r === 12 && i.a >= 50000) || /zvv|netzpass|zonen|abo(?!ut)|\bga\b/i.test(i.n)));
+/* Monatliche Lebenskosten aus der Jahresplanung: ohne Steuern, Umzug und Mittagessen bei der Arbeit (steckt schon in Lebensmittel und Restaurant). Statt des Arbeitswegs zählt LEARN_PASS.
+   Ein dort schon angepasster Betrag bleibt. */
 function livingCosts(s, y) {
-  const by = new Map(), skip = [...JOB_ITEMS, 'Mietkaution', 'Umzug und Einrichtung'];
-  for (const i of s.plans[y].items) if (i.a > 0 && i.c !== 'steuern' && !skip.includes(i.n) && s.cats.find(c => c.id === i.c).k === 'aus' && (i.r === 12 || i.e === 12)) by.set(i.c, (by.get(i.c) || 0) + i.a / i.r);
-  return s.cats.filter(c => by.has(c.id)).map(c => ({ id: 'leben-' + c.id, n: c.id === OPEN ? 'Übriges' : c.n, a: Math.ceil(by.get(c.id) / 500) * 500, r: 1 }));
+  const by = new Map(), skip = [...JOB_ITEMS, 'Mietkaution', 'Umzug und Einrichtung'], pass = s.exam?.items.find(i => i.id === LEARN_PASS.id);
+  for (const i of s.plans[y].items) if (i.a > 0 && i.c !== 'steuern' && !skip.includes(i.n) && !isCommute(s, i) && s.cats.find(c => c.id === i.c).k === 'aus' && (i.r === 12 || i.e === 12)) by.set(i.c, (by.get(i.c) || 0) + i.a / i.r);
+  return [...s.cats.filter(c => by.has(c.id)).map(c => ({ id: 'leben-' + c.id, n: c.id === OPEN ? 'Übriges' : c.n, a: Math.ceil(by.get(c.id) / 500) * 500, r: 1 })), { ...(pass || LEARN_PASS) }];
 }
 function newExam(s, now = thisMonth()) {
   const jobs = Object.entries(s.plans).flatMap(([y, p]) => p.items.filter(i => i.c === 'lohn' && i.a > 0).map(i => y + '-' + String(i.m).padStart(2, '0'))).filter(m => m >= now).sort();

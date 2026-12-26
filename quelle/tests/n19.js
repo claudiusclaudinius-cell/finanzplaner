@@ -16,7 +16,7 @@ const v=r.rows.find(z=>z.c.id==='verkehr');/* Auf Reisen verteilt sich die Schä
 const t=tripInfo(S)?.list[0]||{};o.reise=[t.cost,t.carry,t.real,t.gross];o.usual=t.usual;return o};
 (async()=>{for(const seed of [1,2,3,4,5,10]){let raw,alt;const uhr=p=>p.clock.setFixedTime(new Date('2026-12-25T12:00:00'));
 await L({},async T=>{await uhr(T.p);await T.p.goto('file:///tmp/t/v8web.html');T.err.length=0;raw=await T.p.evaluate(`(${bau})(${seed})`);alt=await T.p.evaluate(`(${mass})()`);T.err.length=0});
-await L({},async T=>{await uhr(T.p);const neu=await T.p.evaluate(`S=checkState(${raw});(${mass})()`);A(neu.usual===alt.usual||Math.abs(neu.usual-alt.usual)<=1);delete neu.usual;delete alt.usual;A.deepEqual(neu,alt,'Fassung 8 und 9, '+seed);
+await L({},async T=>{await uhr(T.p);const neu=await T.p.evaluate(`S=checkState(${raw});delete S.begin;(${mass})()`);A(neu.usual===alt.usual||Math.abs(neu.usual-alt.usual)<=1);delete neu.usual;delete alt.usual;A.deepEqual(neu,alt,'Fassung 8 und 9, '+seed);
 const c=await T.S(()=>[S.cats.filter(c=>!c.p&&!c.top&&c.k==='aus').map(c=>c.id),S.cats.filter(c=>c.top).map(c=>c.n),S.cats.find(c=>c.id==='oev').p,JSON.stringify(checkState(JSON.parse(JSON.stringify(S))))===JSON.stringify(S)]);A.deepEqual(c,[['offen','kt','kv'],['Fixkosten','Essen','Mobilität','Persönliches','Reisen'].sort((a,b)=>c[1].indexOf(a)-c[1].indexOf(b)),'verkehr',true])})}
 await L({reducedMotion:'reduce',viewport:{width:390,height:844}},async T=>{const {p,k,w,body}=T,S=(f,a)=>p.evaluate(f,a);await p.clock.setFixedTime(new Date('2026-12-25T12:00:00'));await p.reload();
 // Budgets auf beiden Ebenen

@@ -37,7 +37,7 @@ function examNow(e, x) {
     : x.short <= 0 ? [h('h3', {}, 'Auf Kurs'), h('p', {}, `Mit ${chf(e.rate)} pro Monat hast du ${end} ${chf(x.proj)}${x.short < 0 ? `, das sind ${chf(-x.short)} mehr als nötig` : ''}.`)]
     : [h('h3', {}, 'Noch nicht auf Kurs'), h('p', { class: 'warn' }, `Mit ${chf(e.rate)} pro Monat fehlen ${end} ${chf(x.short)}.`),
       h('p', {}, [x.need !== null ? `Es reicht mit ${chf(x.need)} pro Monat` : 'Mehr sparen reicht bis dahin nicht', x.later ? `, oder wenn du ${months(x.later)} später mit Lernen beginnst` : '', '.']), x.need !== null && h('div', { class: 'row' }, setRate('rate-mehr', x.need))];
-  const room = x.phase === 'fertig' || learning ? null : examRoom(S), years = examYears(S), linked = years.filter(y => S.plans[y].items.some(i => i.id === 'pruefung')), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4);
+  const room = x.phase === 'fertig' || learning ? null : examRoom(S), years = examYears(S), linked = years.filter(y => S.plans[y].items.some(i => i.id === 'pruefung')), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4), early = e.have ? 0 : [...examPaid(S)].reduce((n, [m, p]) => m < e.from ? n + p.a : n, 0);
   return [flowOffer(e, x), h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs')))),
     x.phase === 'vorher' && h('section', {}, h('p', {}, `Der Sparplan beginnt ${inMonth(e.from)}.`)),
     (x.phase === 'sparen' || x.work && x.keep > 0) && h('section', { 'data-k': 'jetzt' }, h('h2', {}, showMonth(now)), examMonth(x.rows.find(r => r.m === now), 0, 'Zurückgelegt')),
@@ -45,6 +45,7 @@ function examNow(e, x) {
       fold('ex-rate', 1, line('Sparrate pro Monat', e.rate ? chf(e.rate) : 'Noch keine'), () => [amountField('ex-rate-in', 'Sparrate pro Monat', e.rate, examEdit(n => { e.rate = n; }))]),
       fold('ex-start', 2, [line('Sparstart', showMonth(e.from)), h('span', { class: 'side' }, `davor schon gespart: ${chf(e.have)}`)], () => [h('div', { class: 'fields' }, examPick('ex-from', 'Erster Sparmonat', e.from, shiftMonth(e.from < now ? e.from : now, -12), 72, v => { if (v >= e.learn) throw new Fail('ex-from', 'Der Sparstart muss vor dem Lernbeginn liegen'); e.from = v; }),
         amountField('ex-have', `Schon gespart am 1. ${showMonth(e.from)}`, e.have, n => { e.have = n; })), h('p', { class: 'side' }, 'Einzahlungen vor dem Sparstart zählt die App nicht aus den Buchungen. Rechne sie hier dazu.'),
+        early > 0 && h('div', { class: 'row' }, plainBtn('ex-early', `${chf(early)} von vorher dazurechnen`, () => commit('ex-have', () => { e.have = early; }), 'link')),
         toggle('ex-own', 'Liegt auf einem eigenen Sparkonto', e.own, v => commit('ex-own', () => { e.own = v; })), h('p', { class: 'side' }, 'Nur dann erscheint das Ersparte unter «Vermögen» zusätzlich zum Bankkonto.'), h('div', {}, status('ex-own'))]))),
     !learning && h('section', { 'data-k': 'platz' }, h('h2', {}, 'Passt das in dein Budget?'),
       room ? [h('p', { class: e.rate > room.per ? 'warn' : '' }, `Nach deiner Planung ${room.y} bleiben von ${MONTHS[room.a - 1]} bis ${MONTHS[room.b - 1]} im Schnitt ${chf(room.per)} pro Monat übrig${S.plans[room.y].tax.a ? ', nach der Steuerrückstellung' : ''}.${e.rate > room.per ? ` Für deine Sparrate fehlen ${chf(e.rate - room.per)}.` : ''}`),
@@ -83,7 +84,7 @@ function flowPart(e, low) {
 
 /* Zweiter Teil: anlegen, was nach der Anwaltsprüfung übrig bleibt */
 function investPart(e, x, room) {
-  const last = S.tx.reduce((m, t) => t.d > m && t.d <= today() ? t.d : m, ''), m = last.slice(0, 7), z = m ? investMonth(S, m) : null, year = thisMonth().slice(0, 4);
+  const last = S.tx.reduce((m, t) => t.d > m && t.d <= today() ? t.d : m, ''), m = last.slice(0, 7), soon = S.begin && m < S.begin, z = m && !soon ? investMonth(S, m) : null, year = thisMonth().slice(0, 4);
   const avg = room && e.rate ? Math.floor((room.per - e.rate) / 1000) * 1000 : 0, planned = room ? S.plans[room.y].items.filter(i => isInvest(S, i.c) && i.r === 1 && i.a > 0) : [], fits = planned.length === 1 && planned[0].a === avg && planned[0].m === room.a && planned[0].e === room.b;
   const total = S.tx.filter(t => t.d.startsWith(year) && isInvest(S, catOf(S, t).id)).reduce((n, t) => n - t.a, 0);
   return h('section', { 'data-k': 'anlegen' }, h('h2', {}, '2. Rest anlegen'),
@@ -94,12 +95,12 @@ function investPart(e, x, room) {
       h('div', { class: 'list' }, z ? fold('anlegen-monat', 4, [line(`Frei im ${showMonth(m)}`, chf(Math.max(0, z.free))), h('span', { class: z.free < 0 ? 'warn' : 'side' }, z.free < 0 ? `${chf(-z.free)} zu wenig für den ganzen Plan` : `nach deinen Buchungen bis ${showDate(last)}`)], () => [
           pairs([['Einnahmen', exact(z.inn)], ['Ausgaben', exact(-z.out)], z.tax > 0 && ['Für Steuern', exact(-z.tax)], z.later > 0 && ['Für seltene Rechnungen', exact(-z.later)], ['Für die Anwaltsprüfung', exact(-z.exam)], z.done !== 0 && ['Schon angelegt', exact(-z.done)], ['Noch frei zum Anlegen', exact(z.free), 'sum']]),
           h('p', { class: 'side' }, 'Der Betrag stimmt erst, wenn alle Buchungen des Monats importiert sind.')])
-        : h('div', { class: 'card pad in' }, h('p', { class: 'side' }, 'Sobald du Buchungen importierst, siehst du hier, wie viel im Monat zum Anlegen übrig ist.')),
+        : h('div', { class: 'card pad in' }, h('p', { class: 'side' }, soon && m ? `Ab ${showMonth(S.begin)} siehst du hier, wie viel im Monat zum Anlegen übrig ist.` : 'Sobald du Buchungen importierst, siehst du hier, wie viel im Monat zum Anlegen übrig ist.')),
         total !== 0 && goCard('zu-anlagen', 5, [line(`Angelegt ${year}`, chf(total)), h('span', { class: 'side' }, 'Stand der Anlagen unter «Vermögen»')], { tab: 'vermoegen' }))]);
 }
 
 /* Was die Jahresplanung für den Sparplan vorsieht */
-const planSum = (p, f) => p.items.filter(i => f(i.c)).reduce((n, i) => n + yearSum(i), 0);
+const planSum = (p, f, from) => p.items.filter(i => f(i.c)).reduce((n, i) => n + yearSum(i, from), 0);
 
 /* Ein Monat des Sparplans, mit Eintrag von Hand, solange keine Buchung da ist */
 function examMonth(r, i, title) {

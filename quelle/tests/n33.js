@@ -11,12 +11,12 @@ let s=c(S);s.plans[2028]={start:0,goal:0,tax:noTax(),items:[]};o.leer=f(s,'2026-
 s=c(S);o.mai=f(s,'2027-05').proj;s.exam.log={'2027-05':100000};o.mai1=f(s,'2027-05').proj;s.exam.log={'2027-05':900000};o.mai2=f(s,'2027-05').proj;
 // letzter Sparmonat, Jahr ganz ohne Planung; Lernbeginn später: über zwei Jahre fortgeschrieben
 o.april=f(S,'2028-04').rows.map(r=>r.m);s=c(S);s.exam.learn='2029-02';o.lang=f(s,'2026-12').rows.slice(-1).map(r=>[r.m,r.free,r.guess]);
-s=c(S);s.plans={};o.ohne=f(s,'2026-12');s=c(S);s.plans[2027].items=s.plans[2027].items.filter(i=>i.c!=='lohn');o.ohneLohn=f(s,'2026-12');o.next=nextItems(S.plans[2027].items).some(i=>/ab 8/.test(i.n));o.da=Object.keys(S.plans);return o});
+s=c(S);s.exam.from='2026-12';delete s.begin;o.vorher=f(s,'2026-12').rows[0].m;s=c(S);s.plans={};o.ohne=f(s,'2026-12');s=c(S);s.plans[2027].items=s.plans[2027].items.filter(i=>i.c!=='lohn');o.ohneLohn=f(s,'2026-12');o.next=nextItems(S.plans[2027].items).some(i=>/ab 8/.test(i.n));o.da=Object.keys(S.plans);return o});
 const f=Object.fromEntries(r.free),n=500000-120000-35000-60000-60000;
 A.equal(r.free.length,14);A.equal(f['2027-03'],387000-120000-200000-35000-60000-30000-9900-60000);A.equal(f['2027-04'],n-9900);A.equal(f['2027-06'],n-30000-9900);A.equal(f['2027-07'],n-150000);A.equal(f['2027-08'],n);
 A.equal(f['2027-09'],n-30000,'Steuerzahlung kommt ganz aus der Rückstellung');A.equal(f['2028-01'],n-33500);A.equal(f['2028-02'],n);A.equal(f['2028-03'],n-30000);A.equal(f['2028-04'],n);
 A.equal(r.guess,',,,,,,,,,,2027,2027,2027,2027');A.equal(r.proj,100000+r.sum);A.equal(r.avg,Math.floor(r.sum/14));A.equal(r.leer,r.proj);A.deepEqual(r.eigen,Array(4).fill([300000,null]).map(()=>[300000,undefined]));
-A.equal(r.mai1,r.mai);A.equal(r.mai2,r.mai+900000-f['2027-05']);A.deepEqual(r.april,['2028-04']);A.deepEqual(r.lang,[['2029-01',n-33500,'2027']]);A.equal(r.ohne,null);A.equal(r.ohneLohn,null);A.equal(r.next,false);A.deepEqual(r.da,['2027']);
+A.equal(r.mai1,r.mai);A.equal(r.mai2,r.mai+900000-f['2027-05']);A.deepEqual(r.april,['2028-04']);A.deepEqual(r.lang,[['2029-01',n-33500,'2027']]);A.equal(r.ohne,null);A.equal(r.vorher,'2027-01');A.equal(r.ohneLohn,null);A.equal(r.next,false);A.deepEqual(r.da,['2027']);
 await S(()=>go({tab:'start'}));A(/Prognose Mai 2028/.test(await body()));await bild('start');await k('h-prognose').click();await w(300);let t=(await body()).replaceAll('\u00a0',' ');A(/Prognose für Anfang Mai 2028/.test(t)&&/Übrig pro Monat 2027/.test(t)&&/Noch keine Planung 2028, gerechnet mit den Posten von 2027/.test(t)&&/Es fehlen/i.test(t),t);await bild('prognose');
 await k('h-pr-2027-03').click();await w();A(/Umzug und Einrichtung/.test(await k('card-pr-2027-03').innerText()));await bild('maerz');await k('prog-info').scrollIntoViewIfNeeded();await bild('unten');
 await S(()=>go({exam:'stand'}));A(/Prognose Mai 2028/.test(await k('platz').innerText()));await k('platz').scrollIntoViewIfNeeded();await bild('platz');

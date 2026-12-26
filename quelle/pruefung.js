@@ -65,7 +65,7 @@ function examForecast(e, x) {
   if (x.phase === 'lernen' || x.phase === 'fertig') return h('section', {}, h('p', {}, 'Die Prognose galt bis zum Lernbeginn.'));
   const f = savePlan(S), first = [thisMonth(), e.from, S.begin || ''].sort().at(-1).slice(0, 4);
   if (!f) return h('section', {}, h('h2', {}, 'Zuerst der Lohn'), h('p', {}, `Für die Prognose braucht es Lohn und Ausgaben in der Planung ${first}.`), h('div', { class: 'row' }, plainBtn('prog-plan', `Zur Planung ${first}`, () => go({ tab: 'planung', year: first }), 'btn main')));
-  const max = Math.max(1, ...f.rows.map(r => r.free)), years = [...new Set(f.rows.map(r => r.m.slice(0, 4)))], low = e.rate > 0 && f.rows.some(r => r.free < e.rate);
+  const max = Math.max(1, ...f.rows.map(r => r.free)), years = [...new Set(f.rows.map(r => r.m.slice(0, 4)))], low = e.rate > 0 && f.rows.some(r => r.free > 0 && r.free < e.rate);
   return [h('section', { 'data-k': 'prog' }, h('p', {}, `So viel kommt zusammen, wenn du alles zurücklegst, was übrig bleibt.${e.rate ? ` Mit deiner Sparrate von ${chf(e.rate)} sind es ${chf(x.proj)}.` : ''}`),
       f.open.map(([y, n]) => h('div', { 'data-k': 'prog-offen-' + y }, h('p', { class: 'warn' }, `${many(n, 'Posten', 'Posten')} in der Planung ${y} ${n === 1 ? 'hat' : 'haben'} noch keinen Betrag. Die Prognose ist deshalb eher zu hoch.`), plainBtn('prog-posten-' + y, 'Beträge eintragen', () => go({ tab: 'planung', year: y, part: 'posten' }), 'link')))),
     years.map(y => { const rows = f.rows.filter(r => r.m.startsWith(y)), guess = rows[0].guess;

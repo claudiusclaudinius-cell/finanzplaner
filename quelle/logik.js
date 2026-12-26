@@ -699,8 +699,9 @@ function examRoom(s, now = thisMonth()) {
    Jahre ohne eigene Planung mit Lohn führen das Jahr davor fort, ohne einmalige Posten (guess = Vorlage). null, solange kein Lohn geplant ist. */
 const ONCE_ITEMS = ['Mietkaution', 'Umzug und Einrichtung'];
 function savePlan(s, now = thisMonth()) {
-  const e = s.exam, first = [now, e.from, s.begin || ''].sort().at(-1), wage = p => p.items.some(i => i.c === 'lohn' && i.a > 0), plans = { ...s.plans }, z = { ...s, plans }, from = new Map(), rows = [];
+  const e = s.exam; let first = [now, e.from, s.begin || ''].sort().at(-1); const wage = p => p.items.some(i => i.c === 'lohn' && i.a > 0), plans = { ...s.plans }, z = { ...s, plans }, from = new Map(), rows = [];
   let base = Object.keys(plans).filter(y => y < first.slice(0, 4) && wage(plans[y])).sort().at(-1);
+  if (!base) { const y = Object.keys(plans).filter(y => y >= first.slice(0, 4) && wage(plans[y])).sort()[0]; if (!y) return null; if (y > first.slice(0, 4)) first = y + '-01'; }      // Monate vor dem ersten geplanten Jahr bleiben weg
   if (base) for (let y = +base + 1; y < +first.slice(0, 4); y++) extend(String(y));
   function extend(y) {
     const prev = String(y - 1), o = plans[prev], end = planMonths(z, prev)[11];
@@ -708,7 +709,7 @@ function savePlan(s, now = thisMonth()) {
   }
   for (let m = first; m < e.learn; m = shiftMonth(m, 1)) {
     const y = m.slice(0, 4), n = +m.slice(5);
-    if (!from.has(y) && !(plans[y] && wage(plans[y]))) { if (!plans[y - 1] || !wage(plans[y - 1])) return null; extend(y); }
+    if (!from.has(y) && !(plans[y] && wage(plans[y]))) extend(y);
     const p = plans[y], all = planMonths(z, y), r = all[n - 1], tax = r.tax - (n > 1 ? all[n - 2].tax : p.tax.s);
     rows.push({ m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, guess: from.get(y), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
   }

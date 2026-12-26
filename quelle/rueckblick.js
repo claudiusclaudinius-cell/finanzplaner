@@ -41,6 +41,7 @@ function homeGoal(e, x, learning) {
     learning ? (x.phase === 'fertig' ? card('Lernzeit vorbei') : x.total >= x.soll ? card('Es reicht') : card('Es wird knapp', true, `${chf(x.soll - x.total)} zu wenig`))
       : x.total >= x.target ? card('Ziel erreicht')
       : !e.rate ? card('Sparrate festlegen', false, x.need === null ? null : `Nötig: ${chf(x.need)} pro Monat`)
+      : x.phase === 'vorher' ? card(`Beginnt ${inMonth(e.from)}`, false, x.short > 0 && x.need !== null ? `Nötig: ${chf(x.need)} pro Monat` : `${chf(e.rate)} pro Monat`)
       : x.short <= 0 ? card('Auf Kurs', false, `${chf(e.rate)} pro Monat`)
       : card('Noch nicht auf Kurs', true, x.need === null ? `${chf(x.short)} zu wenig` : `Nötig: ${chf(x.need)} pro Monat`));
 }

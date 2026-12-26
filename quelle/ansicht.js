@@ -161,10 +161,10 @@ function fold(k, i, head, body, inner) {
     h('button', { type: 'button', class: 'head', 'aria-expanded': String(open), 'data-k': 'h-' + k, onclick: () => settle({ [on]: open ? '' : k, [off]: ui[on], sure: '', ...(inner ? {} : { sub: '', subShut: '' }) }) }, h('span', { class: 'grow' }, head), icon('down')),
     h('div', { class: 'fold' + (open ? ' open' : ''), inert: !open }, h('div', {}, (open || ui[off] === k) && h('div', { class: 'inner' }, body()))));
 }
-/* Karte, die eine andere Seite öffnet: hebt sich zuerst kurz ab */
+/* Karte, die eine andere Seite öffnet: hebt sich zuerst kurz ab. Ist to eine Funktion, läuft sie sofort, denn die Dateiauswahl geht nur direkt beim Tippen auf. */
 function goCard(k, i, head, to) {
   return h('div', { class: 'card go in' + (ui.lift === k ? ' lift' : ''), style: at(i), 'data-k': 'card-' + k },
-    h('button', { type: 'button', class: 'head', 'data-k': 'h-' + k, onclick: () => { settle({ lift: k }); setTimeout(() => { ui.lift = ''; go(to); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160); } }, h('span', { class: 'grow' }, head), icon('right')));
+    h('button', { type: 'button', class: 'head', 'data-k': 'h-' + k, onclick: () => { if (typeof to === 'function') return to(); settle({ lift: k }); setTimeout(() => { ui.lift = ''; go(to); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160); } }, h('span', { class: 'grow' }, head), icon('right')));
 }
 const line = (name, amount) => h('span', { class: 'line' }, h('span', { class: 'name' }, name), h('span', { class: 'num' }, amount));
 const pairs = list => h('dl', { class: 'pairs' }, list.filter(Boolean).map(([n, v, cls]) => [h('dt', { class: cls }, n), h('dd', { class: 'num ' + (cls || '') }, v)]));

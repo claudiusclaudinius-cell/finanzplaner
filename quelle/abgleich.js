@@ -99,7 +99,7 @@ function merge(base, mine, theirs, first) {
   /* Beim Umstieg selbst ergänzte Kategorien sind keine Änderung: Budget oder Löschung vom anderen Gerät gilt. */
   if (!first) base = { ...marks(new Map(NEW_CATS.map(c => ['c:' + c.id, JSON.stringify(c)]))), ...base };
   /* Beim Verbinden kommen Startkategorien, die auf den anderen Geräten entfernt oder umgeordnet wurden, nicht zurück, ausser hier hängt etwas daran */
-  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).map(([, v]) => JSON.parse(v).c));
+  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).flatMap(([, v]) => { const x = JSON.parse(v); return [x.c, ...(x.s || []).map(z => z[0])]; }));
   const out = new Map();
   for (const [k, v] of mine) {
     if (first && !theirs.has(k) && std.get(k) === v && (k[0] === 'o' ? theirs.has('c:' + k.slice(2)) || !used.has(k.slice(2)) : k[0] === 'c' && !used.has(k.slice(2)))) continue;

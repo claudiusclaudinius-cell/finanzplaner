@@ -40,7 +40,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 11;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten
+const DATA_V = 12;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -383,12 +383,41 @@ function catOf(s, t) {
   const r = ruleOf(s, t, get);
   return (r && get(r.c)) || (isPrivate(t) && get('privat')) || (t.a > 0 && get('ein')) || get(OPEN);
 }
+/* ---------- Aufteilung auf mehrere Kategorien ----------
+   Eine Regel mit s = [[Kategorie, Prozent], ...] teilt jede passende Buchung auf, auch Rückzahlungen. c ist die Kategorie mit dem grössten Anteil. Eine von Hand gewählte Kategorie geht vor.
+   Die Buchungen selbst bleiben ganz. Gerechnet wird mit booked(s): Dort stehen statt einer aufgeteilten Buchung ihre Teile, je mit eigener Kategorie und Verweis (of) auf das Original. */
+const mainShare = l => l.reduce((a, b) => b[1] > a[1] ? b : a)[0];
+/* Fehlt eine Kategorie, geht ihr Anteil an «Privat & TWINT». Bleibt nur eine übrig, ist es eine gewöhnliche Regel. */
+function cleanRule(cats, r) {
+  if (!r.s) return r;
+  const spare = (ownCat(cats, 'privat') || cats.find(c => c.id === OPEN)).id, by = new Map();
+  for (const [c, n] of r.s) { const id = cats.some(z => z.id === c && z.k === 'aus') ? c : spare; by.set(id, (by.get(id) || 0) + n); }
+  const l = [...by]; return { w: r.w, c: mainShare(l), ...(r.ki ? { ki: true } : {}), ...(l.length > 1 ? { s: l } : {}) };
+}
+const readShares = l => Array.isArray(l) && l.length > 1 && l.every(x => Array.isArray(x) && typeof x[0] === 'string' && Number.isInteger(x[1]) && x[1] > 0) && l.reduce((n, x) => n + x[1], 0) === 100 ? l.map(([c, n]) => [c, n]) : null;
+function sharesOf(s, t) {
+  if (!s.rules.some(r => r.s)) return null;
+  const get = catGet(s); return t.c && get(t.c) ? null : ruleOf(s, t, get)?.s || null;
+}
+/* Auf den Rappen genau: Die Teile ergeben zusammen immer den ganzen Betrag, eine Rückzahlung hebt eine gleich hohe Zahlung in jeder Kategorie auf. */
+function splitAmount(a, l) {
+  const all = Math.abs(a), to = n => Math.round(all * n / 100); let run = 0;
+  return l.map(([c, n]) => { const from = to(run); run += n; return [c, Math.sign(a) * (to(run) - from)]; });
+}
+const partMemo = new WeakMap();                           // gleiche Teile bei jedem Aufruf, weil Reisen und Rückblick sich Buchungen merken
+function partsOf(s, t) {
+  const l = sharesOf(s, t); if (!l) return [t];
+  const key = JSON.stringify(l), old = partMemo.get(t); if (old?.key === key) return old.parts;
+  const parts = splitAmount(t.a, l).filter(x => x[1]).map(([c, a]) => ({ id: t.id, d: t.d, t: t.t, a, c, i: t.i, of: t }));
+  partMemo.set(t, { key, parts }); return parts;
+}
+const booked = s => s.rules.some(r => r.s) ? s.tx.flatMap(t => partsOf(s, t)) : s.tx;
 const byClaude = (s, t) => { if (!s.rules.some(r => r.ki)) return false; const get = catGet(s); return !(t.c && get(t.c)) && !!ruleOf(s, t, get)?.ki; };
 /* inn, out, inv und rest folgen genau den Buchungen. by enthält zusätzlich, was die Reisen zwischen den Kategorien verschieben:
    est = geschätzter Alltag je Kategorie, minus = so viel weniger zählt bei «Reisen», shift = Unterschied zu out, wenn eine Reise in einem anderen Monat bezahlt wurde */
 function sums(s, month, trips = tripInfo(s)) {
   const by = new Map(s.cats.map(c => [c.id, 0])); let inn = 0, out = 0, inv = 0, open = 0, n = 0;
-  for (const t of s.tx) if (t.d.startsWith(month)) {
+  for (const t of booked(s)) if (t.d.startsWith(month)) {
     const c = catOf(s, t); n++;
     by.set(c.id, by.get(c.id) + t.a);
     if (c.k === 'ein') inn += t.a; else if (c.k === 'aus') out -= t.a; else if (c.k === 'anlage') inv -= t.a;
@@ -673,7 +702,7 @@ function tripInfo(s, tag = new Map()) {
   for (const x of list) for (let d = x.t.from; d <= x.t.to; d = addDays(d, 1)) if (!dayOf.has(d)) { dayOf.set(d, x); x.days.push(d); }
   /* Tage zuhause: nur aus Monaten, die importiert sind */
   const spent = new Map(), months = new Set(); let first = '9999';
-  for (const t of s.tx) {
+  for (const t of booked(s)) {
     const c = kind(t); if (t.d < first) first = t.d; months.add(t.d.slice(0, 7));
     if (home.includes(c)) { if (!spent.has(t.d)) spent.set(t.d, new Map()); const m = spent.get(t.d); m.set(c.id, (m.get(c.id) || 0) - t.a); }
     if (c !== cat) continue;
@@ -726,10 +755,10 @@ const spanOf = (scope, key) => scope === 'woche' ? [key, addDays(key, 6)] : [key
 const shiftSpan = (scope, key, n) => scope === 'woche' ? addDays(key, 7 * n) : shiftMonth(key, n);
 /* tag merkt sich Kategorien und Reisen über mehrere Aufrufe während desselben Zeichnens. Sobald Reisen erfasst sind, stehen sie getrennt vom Alltag. */
 function review(s, scope, key, tag = new Map()) {
-  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = firstDay(s), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); }, trips = tripInfo(s, tag), travel = travelCat(s);
+  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = firstDay(s), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); }, trips = tripInfo(s, tag), travel = travelCat(s), list = booked(s);
   /* Am Ende eines Zeitraums gibt es oft ein paar Tage keine Buchung, er gilt trotzdem als vollständig */
   const done = today() > b && till >= addDays(b, week ? -2 : -3);
-  const part = ([x, y]) => { const by = new Map(), est = new Map(); let n = 0, fixed = 0, away = 0, loose = 0; for (const t of s.tx) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (c === travel && !trips?.owner.has(t)) loose -= t.a; if (c === travel && trips) away -= t.a; else if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; }
+  const part = ([x, y]) => { const by = new Map(), est = new Map(); let n = 0, fixed = 0, away = 0, loose = 0; for (const t of list) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (c === travel && !trips?.owner.has(t)) loose -= t.a; if (c === travel && trips) away -= t.a; else if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; }
     for (const m of trips?.moves || []) if (m.d >= x && m.d <= y && m.d <= till) { if (m.c === trips.cat.id) away -= m.a; else { n++; est.set(m.c, (est.get(m.c) || 0) - m.a); } }
     return { by, est, n, fixed, away, loose }; };
   const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), all = (p, l) => l.reduce((n, c) => n + sum(p.by.get(c.id)) + (p.est.get(c.id) || 0), 0), prior = [], fixed = [], [ra, rb] = refDays(s);
@@ -776,6 +805,23 @@ function places(tx) {
   return [...by.values()].sort((p, q) => q.sum - p.sum);
 }
 
+/* ---------- Übersicht seit einem Monat: wofür das Geld gebraucht wurde ----------
+   Zusammengezählt aus den einzelnen Monaten, damit dieselben Zahlen wie im Rückblick herauskommen, auch mit Reisen. */
+const SINCE = '2026-07';
+function spentSince(s, from) {
+  const trips = tripInfo(s), till = dataTill(s), first = firstDay(s), by = new Map(), est = new Map(), tx = new Map(); let inn = 0, out = 0, inv = 0;
+  for (let m = from; m <= till.slice(0, 7); m = shiftMonth(m, 1)) {
+    const x = sums(s, m, trips); inn += x.inn; out += x.out + x.shift; inv += x.inv;
+    for (const [c, a] of x.by) by.set(c, (by.get(c) || 0) - a);
+    for (const [c, a] of x.est) est.set(c, (est.get(c) || 0) + a);
+  }
+  const a = first > from + '-01' ? first : from + '-01', late = first > addDays(from + '-01', 4);
+  for (const t of booked(s)) if (t.d >= from + '-01' && t.d.slice(0, 7) <= till.slice(0, 7)) { const c = catOf(s, t).id; tx.set(c, [...tx.get(c) || [], t]); }
+  /* Dauer in Monaten: angebrochene Monate nach Tagen, damit der Durchschnitt stimmt */
+  let months = 0; for (let m = a.slice(0, 7); m <= till.slice(0, 7); m = shiftMonth(m, 1)) { const [x, y] = spanOf('monat', m), lo = late && x < a ? a : x, hi = y > till ? till : y; months += (dayGap(lo, hi) + 1) / (dayGap(x, y) + 1); }
+  return { from: late ? a : from + '-01', late, till, months, inn, out, inv, spent: c => by.get(c.id) || 0, est: c => est.get(c.id) || 0, tx: c => tx.get(c.id) || [], n: [...tx.values()].reduce((n, l) => n + l.length, 0) };
+}
+
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
   const str = x => typeof x === 'string', ok = o && Number.isInteger(o.v) && o.v >= 1 && o.v <= DATA_V && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
@@ -793,9 +839,9 @@ function checkState(o) {
   const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
+  const cats = cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v));
   return { v: DATA_V, tx, trips, home, ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
-    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}) })), imports,
-    cats: cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v)) };
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => { const l = readShares(r.s); return cleanRule(cats, { w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}), ...(l ? { s: l } : {}) }); }), imports, cats };
 }
 let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
 let afterSave = null;                                     // Abgleich, nur in der Web-App

@@ -37,10 +37,11 @@ const verdict = r => { const [up, down, even] = !r.usuals ? ['über dem Budget',
   return !r.comparable ? 'Noch kein Vergleich möglich' : r.diff >= r.min ? `${chf(r.diff)} ${up}` : -r.diff >= r.min ? `${chf(-r.diff)} ${down}` : even; };
 const toReview = (r, open = '') => ({ tab: 'monat', scope: r.scope, [r.scope === 'woche' ? 'week' : 'month']: r.key, open });
 function homeReview(month, week, x, learning) {
-  if (!month && !week) return h('section', { class: 'list', 'data-k': 'zurueck' }, goCard('zum-monat', 2, h('span', { class: 'name' }, 'Laufender Monat'), { tab: 'monat', scope: 'monat' }));
+  const total = goCard('seit', 1, line('Seit ' + showMonth(SINCE), chf(spentSince(S, SINCE).out)), { tab: 'monat', scope: 'seit', since: SINCE });
+  if (!month && !week) return h('section', { class: 'list', 'data-k': 'zurueck' }, total, goCard('zum-monat', 2, h('span', { class: 'name' }, 'Laufender Monat'), { tab: 'monat', scope: 'monat' }));
   const r = month?.comparable ? month : week?.comparable ? week : null, top = r ? r.worse.slice(0, 3) : [], sum = top.reduce((n, z) => n + z.diff, 0);
   const entry = (z, i, title) => goCard('rb-' + z.scope, i, [line(title, chf(z.spent)), z.frame > 0 && bar(z.spent / z.frame, z.diff >= z.min, 'Anteil des Rahmens'), z.comparable && h('span', { class: z.diff >= z.min ? 'warn' : 'side' }, verdict(z))], toReview(z));
-  return [h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('div', { class: 'list' }, month && entry(month, 2, showMonth(month.key)), week && entry(week, 3, weekName(week.key, true)))),
+  return [h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('div', { class: 'list' }, month && entry(month, 2, showMonth(month.key)), week && entry(week, 3, weekName(week.key, true)), total)),
     top.length > 0 && h('section', { 'data-k': 'besser' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, top.map((z, i) => goCard('sp-' + z.c.id, 4 + i, [line(z.name, h('span', { class: 'warn' }, '+' + chf(z.diff))), h('span', { class: 'side' }, why(z) || compared(z, r))], toReview(r, 'r-' + z.c.id)))),
       r.scope === 'monat' && x && x.target > 0 && !learning && x.total < x.target && h('p', { class: 'side', style: 'margin-top:14px', 'data-k': 'wirkung' }, effect(sum, x)))];
 }
@@ -55,10 +56,27 @@ function why(z) {
 }
 const compared = (z, r) => z.yard === null ? 'Noch kein Vergleich' : z.set ? `${r.scope === 'woche' ? 'Wochenbudget' : 'Budget'} ${chf(z.yard)}` : `üblich ${chf(z.yard)}`;
 
+/* ---------- Seit Juli 2026: wofür das Geld gebraucht wurde ---------- */
+const sinceShort = () => 'Seit ' + (m => m.length > 4 ? m.slice(0, 3) + '.' : m)(MONTHS[+ui.since.slice(5) - 1]);
+const SCOPES = () => [['woche', 'Woche'], ['monat', 'Monat'], ['seit', sinceShort()]];
+function viewSince() {
+  const x = spentSince(S, ui.since), per = a => chf(Math.round(a / Math.max(1, x.months))), sum = (l, f) => l.reduce((n, [c]) => n + f(c), 0), first = [ui.since, SINCE, firstDay(S).slice(0, 7)].sort()[0], last = [ui.since, x.till.slice(0, 7)].sort().at(-1);
+  const groups = catGroups(['aus'], c => Math.abs(x.spent(c)) >= 50 || x.tx(c).length > 0).map(g => { const up = g.list.length === 1 && parentOf(S, g.list[0][0]); return up ? { ...g, id: 'g:' + up.id, n: up.n, sub: true } : { ...g, sub: g.list.length > 1 }; }).map(g => ({ ...g, a: sum(g.list, x.spent), est: sum(g.list, x.est) })).sort((p, q) => q.a - p.a), max = Math.max(1, ...groups.map(g => g.a));
+  const part = a => x.out > 0 && a > 0 ? `${Math.round(a / x.out * 100) || 'unter 1'} %, ` : '', head = (n, a) => [line(n, chf(a)), bar(a / max, false, 'Anteil im Vergleich zur grössten Kategorie'), h('span', { class: 'side' }, `${part(a)}${per(a)} pro Monat`)];
+  const detail = (key, tx, est) => [pairs([...places(tx).slice(0, 8).map(p => [p.n + (p.count > 1 ? `, ${p.count} Mal` : ''), exact(p.sum)]), est > 0 && ['Geschätzt, auf Reisen', exact(est)]]), tx.length > 0 && plainBtn('se-alle-' + key, key === OPEN ? 'Buchungen zuordnen' : 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: key, q: '', span: 'seit' }), 'link')];
+  const all = Array.from({ length: gapOf(first, last) + 1 }, (_, i) => shiftMonth(first, i)).map(m => [m, showMonth(m)]);
+  return { key: 'seit', top: segments('scope', ui.scope, SCOPES(), v => go({ scope: v })), foot: dataAge()?.text, label: `Ausgegeben seit ${showMonth(ui.since)}`, number: chf(x.out), sub: [['Pro Monat', per(x.out)], ['Einnahmen', chf(x.inn)], x.inv > 0 && ['Zurückgelegt', chf(x.inv)]],
+    body: [h('section', { 'data-k': 'wofuer' }, h('h2', {}, 'Wofür'), x.late && x.n > 0 && h('p', { class: 'side' }, `Importiert erst ab ${shortDay(x.from, true)}.`), !groups.length && h('p', {}, 'In dieser Zeit gibt es keine Ausgaben.'),
+      h('div', { class: 'list' }, groups.map((g, i) => fold('se-' + g.id, i, head(g.n || catName(g.id), g.a), () => !g.sub ? detail(g.id, x.tx(g.list[0][0]), g.est) : [
+        h('div', { class: 'card group' }, [...g.list].sort((p, q) => x.spent(q[0]) - x.spent(p[0])).map(([c, n]) => fold('sk-' + c.id, 0, head(n, x.spent(c)), () => detail(c.id, x.tx(c), x.est(c)), true))),
+        plainBtn('se-alle-' + g.id, 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: g.id, q: '', span: 'seit' }), 'link')])))),
+      h('section', { 'data-k': 'seit-wahl' }, h('label', { class: 'field' }, h('span', {}, 'Zeitraum beginnt im'), h('span', { class: 'pick' }, h('select', { 'data-k': 'seit-ab', value: ui.since, onchange: e => settle({ since: e.target.value }) }, all.map(([m, n]) => h('option', { value: m, 'data-k': 'o' + m }, n))), icon('down'))))] };
+}
 /* ---------- Rückblick auf einen Monat oder eine Woche ---------- */
 function viewReview() {
+  if (ui.scope === 'seit') return viewSince();
   const week = ui.scope === 'woche', r = review(S, ui.scope, week ? ui.week : ui.month), age = dataAge();
-  const base = { top: segments('scope', ui.scope, [['woche', 'Woche'], ['monat', 'Monat']], v => go({ scope: v })), foot: age?.text };
+  const base = { top: segments('scope', ui.scope, SCOPES(), v => go({ scope: v })), foot: age?.text };
   if (week) return { key: 'woche', ...base, period: [weekName(ui.week, true), n => settle({ week: addDays(ui.week, 7 * n), sure: '', open: '' })], label: 'Im Alltag ausgegeben', number: chf(r.spent), sub: [r.comparable && [!r.usuals ? 'Wochenbudget' : !r.budgets ? 'Üblich' : 'Rahmen', chf(r.frame)], r.fixed > 0 && ['Fixkosten', chf(r.fixed)], r.away > 0 && ['Reisen', chf(r.away)]],
     body: split([reviewParts(r)], [weekRest(r)]) || [reviewParts(r), weekRest(r)] };
   const { x, open, budget, rest } = monthParts(), exam = examMonthCard();

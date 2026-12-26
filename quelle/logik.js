@@ -595,8 +595,8 @@ const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mie
 const INSTEAD = { reisen: 'freizeit', mittag: 'restaurant', oev: 'verkehr', arbeitsweg: 'verkehr' };   // falls jemand die Kategorie entfernt hat
 const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || INSTEAD[c] || c, ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
-/* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
-const nextItems = items => items.filter(i => i.id !== 'pruefung' && (i.r === 12 || i.e === 12)).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
+/* Laufende Posten ins nächste Jahr mitnehmen: beendete und der anteilige erste Lohn fallen weg, unterjährig begonnene laufen ab Januar */
+const nextItems = items => items.filter(i => i.id !== 'pruefung' && !(i.r === 12 && i.c === 'lohn' && /^Lohn netto, ab \d/.test(i.n)) && (i.r === 12 || i.e === 12)).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
 
 /* Alltag aus den Buchungen, Einnahmen und Fixkosten als leere Posten zum Ausfüllen */
 const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];      // gilt, solange sie keine Oberkategorie haben
@@ -693,6 +693,30 @@ function examRoom(s, now = thisMonth()) {
     return { y, a, b, per: Math.floor(free / (b - a + 1)) };
   }
   return null;
+}
+/* Prognose: Was bleibt in jedem Monat bis zum Lernbeginn übrig, und wie viel kommt zusammen, wenn alles davon zurückgelegt wird?
+   Übrig = Einnahmen minus Ausgaben, Umbuchungen und Steuerrückstellung, vor Sparrate und Anlegen. Der Kontostand zählt nicht mit.
+   Jahre ohne eigene Planung mit Lohn führen das Jahr davor fort, ohne einmalige Posten (guess = Vorlage). null, solange kein Lohn geplant ist. */
+const ONCE_ITEMS = ['Mietkaution', 'Umzug und Einrichtung'];
+function savePlan(s, now = thisMonth()) {
+  const e = s.exam; let first = [now, e.from, s.begin || ''].sort().at(-1); const wage = p => p.items.some(i => i.c === 'lohn' && i.a > 0), plans = { ...s.plans }, z = { ...s, plans }, from = new Map(), rows = [];
+  let base = Object.keys(plans).filter(y => y < first.slice(0, 4) && wage(plans[y])).sort().at(-1);
+  if (!base) { const y = Object.keys(plans).filter(y => y >= first.slice(0, 4) && wage(plans[y])).sort()[0]; if (!y) return null; if (y > first.slice(0, 4)) first = y + '-01'; }      // Monate vor dem ersten geplanten Jahr bleiben weg
+  if (base) for (let y = +base + 1; y < +first.slice(0, 4); y++) extend(String(y));
+  function extend(y) {
+    const prev = String(y - 1), o = plans[prev], end = planMonths(z, prev)[11];
+    plans[y] = { start: end.bal, goal: 0, tax: { a: o.tax.a, m: 1, s: end.tax }, items: nextItems(o.items).filter(i => !ONCE_ITEMS.includes(i.n)).map((i, n) => ({ id: 'f' + n, ...i })) }; from.set(y, from.get(prev) || prev);
+  }
+  for (let m = first; m < e.learn; m = shiftMonth(m, 1)) {
+    const y = m.slice(0, 4), n = +m.slice(5);
+    if (!from.has(y) && !(plans[y] && wage(plans[y]))) extend(y);
+    const p = plans[y], all = planMonths(z, y), r = all[n - 1], tax = r.tax - (n > 1 ? all[n - 2].tax : p.tax.s);
+    rows.push({ m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, guess: from.get(y), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
+  }
+  if (!rows.length) return null;
+  /* Was diesen Monat schon überwiesen ist, steckt im bisher Gesparten */
+  const x = examStatus(s, now), sum = rows.reduce((n, r) => n + r.free, 0), paid = rows[0].m === now ? x.paid : 0, used = [...new Set(rows.map(r => r.guess || r.m.slice(0, 4)))];
+  return { rows, avg: Math.floor(sum / rows.length), total: x.total, proj: x.total + sum - Math.min(paid, Math.max(0, rows[0].free)), target: x.target, open: used.map(y => [y, planSpend(s, y).open.length]).filter(o => o[1]), guess: rows.find(r => r.guess) };
 }
 /* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;

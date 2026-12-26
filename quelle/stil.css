@@ -154,6 +154,7 @@ option { background: var(--card); color: var(--text); }
 .chip[aria-pressed=true] { background: var(--main); color: var(--on-main); border-color: transparent; }
 .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 24px; }
 .seg button { position: relative; min-height: 44px; border: 0; background: none; padding: 6px; font-weight: 500; }
+@media (max-width: 360px) { .seg button { padding: 6px 0; font-size: 14px; } }
 .seg button[aria-pressed=true] { color: var(--on-main); }
 .seg > i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n)); background: var(--main); border-radius: 8px; transform: translateX(calc(var(--at) * 100%)); transition: transform var(--t) var(--ease); }
 .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; border: 0; background: none; padding: 0; text-align: left; }

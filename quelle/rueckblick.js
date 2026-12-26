@@ -35,6 +35,7 @@ function homeBills() {
     goCard(`zahlung-${i.id}-${m}`, 2, [line(i.n || S.cats.find(c => c.id === i.c).n, chf(a)), h('span', { class: 'side' }, showMonth(m))], { tab: 'planung', year: y, part: 'posten', open: 'i-' + i.id }))));
 }
 function homeGoal(e, x, learning) {
+  const f = learning ? null : savePlan(S);
   const to = { tab: 'pruefung', exam: 'stand' }, card = (title, warn, text) => goCard('ziel', 0, [h('span', { class: 'name' }, title), text && [h('br'), h('span', { class: warn ? 'warn' : 'side' }, text)]], to);
   return h('section', { class: 'list', 'data-k': 'ziel' },
     !e.flow && !learning && goCard('ablauf-neu', 0, [h('span', { class: 'name' }, 'Neuer Ablauf für Zürich'), h('br'), h('span', { class: 'side' }, 'Prüfen und übernehmen')], to),
@@ -43,7 +44,7 @@ function homeGoal(e, x, learning) {
       : !e.rate ? card('Sparrate festlegen', false, x.need === null ? null : `Nötig: ${chf(x.need)} pro Monat`)
       : x.phase === 'vorher' ? card(`Beginnt ${inMonth(e.from)}`, false, x.short > 0 && x.need !== null ? `Nötig: ${chf(x.need)} pro Monat` : `${chf(e.rate)} pro Monat`)
       : x.short <= 0 ? card('Auf Kurs', false, `${chf(e.rate)} pro Monat`)
-      : card('Noch nicht auf Kurs', true, x.need === null ? `${chf(x.short)} zu wenig` : `Nötig: ${chf(x.need)} pro Monat`));
+      : card('Noch nicht auf Kurs', true, x.need === null ? `${chf(x.short)} zu wenig` : `Nötig: ${chf(x.need)} pro Monat`), f && forecastCard(e, f, 1));
 }
 /* Kurzes Urteil über einen Zeitraum */
 const verdict = r => { const [up, down, even] = !r.usuals ? ['über dem Budget', 'unter dem Budget', 'Wie budgetiert'] : !r.budgets ? ['mehr als üblich', 'weniger als üblich', 'Wie üblich'] : ['über deinem Rahmen', 'unter deinem Rahmen', 'In deinem Rahmen'];

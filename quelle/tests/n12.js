@@ -29,7 +29,7 @@ const need=t=>Math.ceil(t/1000)*1000;
 A.deepEqual(r.vor,['vorher',1500000,100000,1300000,200000,need(1400000/12),2]);A.deepEqual(r.jetzt,['sparen',1500000,100000,1300000,200000,need(1400000/12),2]);
 A.deepEqual(r.buchung,['sparen',1500000,220000,1320000,180000,need(1400000/12),2]);A.deepEqual(r.april,['sparen',1500000,270000,1320000,180000,need(1280000/11),2]);A.deepEqual(r.mai,['sparen',1500000,270000,1270000,230000,need(1230000/10),3]);
 A.deepEqual(r.rows.slice(0,3),[220000,320000,420000]);A.equal(r.rows[11],1320000);A.equal(r.rows.at(-1),-180000);A.equal(r.reicht[1]<=0,true);A(r.noetig&&r.knapp);A.deepEqual(r.lernen,[['lernen',1500000,-230000],1000000]);
-A.equal(r.bad,2);A(r.rt&&r.fl);A.deepEqual(r.leben,[['leben-wohnen',150000],['leben-versicherung',3000]]);A.deepEqual(r.raum,{y:'2027',a:3,b:12,per:291000});A.equal(r.nicht,5);A.deepEqual(r.plan,[[[140000,3,12]],[[140000,1,2]]]);A.equal(r.raum2,291000);A.deepEqual(r.plan2,[[[7700,3,11]],[]]);A.equal(r.next,false);
+A.equal(r.bad,2);A(r.rt&&r.fl);A.deepEqual(r.leben,[['leben-wohnen',150000],['leben-versicherung',3000],['leben-zvv',10500]]);A.deepEqual(r.raum,{y:'2027',a:3,b:12,per:291000});A.equal(r.nicht,5);A.deepEqual(r.plan,[[[140000,3,12]],[[140000,1,2]]]);A.equal(r.raum2,291000);A.deepEqual(r.plan2,[[[7700,3,11]],[]]);A.equal(r.next,false);
 A.deepEqual(r.job,[[[240000,12,3],[310000,1,4]],[[310000,1,3],[258333,12,12]],[[240000,12,12]]]);A.deepEqual(r.alt,[true,true,true,1]);A.deepEqual(r.neu,['2027-03','2028-05',false]);
 A.deepEqual(r.frei,[[50000,10000,100000,30000,110000],[50000,0,100000,0,230000]]);A.equal(r.rm,238000);A.deepEqual(r.rm2,[238000,[[138000,3,12]],true]);
 // Bedienung

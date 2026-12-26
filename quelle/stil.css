@@ -209,6 +209,12 @@ option { background: var(--card); color: var(--text); }
   .swipe .chip { white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
 }
 
+/* Unterkategorien */
+.levels { display: grid; gap: 10px; }
+.under { padding: 10px; border-radius: 10px; background: var(--bg); }
+.fold .inner .group .inner { padding-top: 0; }
+.split { display: flex; justify-content: space-between; gap: 12px; }
+
 /* Verlauf als Säulen */
 .legend { display: flex; gap: 20px; font-size: 14px; color: var(--side); }
 .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 3px; background: var(--accent); vertical-align: -1px; }

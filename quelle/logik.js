@@ -1,31 +1,38 @@
 /* ---------- Grunddaten ---------- */
 const KEY = 'finanzplaner-daten-v1';
 const OPEN = 'offen';
+/* Kennung, Name, Art, Oberkategorie (true = ist selbst eine). «Mobilität» hiess bis Fassung 8 «Verkehr» und behält diese Kennung: Buchungen, Regeln, Budget und Planposten von früher gelten so für die ganze Oberkategorie. */
 const START_CATS = [
   ['lohn', 'Lohn', 'ein'], ['ein', 'Übrige Einnahmen', 'ein'],
-  ['wohnen', 'Wohnen', 'aus'], ['lebensmittel', 'Lebensmittel', 'aus'], ['restaurant', 'Restaurant', 'aus'],
-  ['verkehr', 'Verkehr', 'aus'], ['gesundheit', 'Gesundheit', 'aus'], ['versicherung', 'Versicherungen', 'aus'],
-  ['telekom', 'Telefon und Internet', 'aus'], ['abos', 'Abonnements', 'aus'], ['steuern', 'Steuern', 'aus'], ['freizeit', 'Freizeit', 'aus'], ['reisen', 'Reisen', 'aus'],
-  ['einkauf', 'Einkäufe', 'aus'], ['bargeld', 'Bargeld', 'aus'], ['gebuehren', 'Bankgebühren', 'aus'],
+  ['fix', 'Fixkosten', 'aus', true], ['wohnen', 'Wohnen', 'aus', 'fix'], ['versicherung', 'Versicherungen', 'aus', 'fix'], ['gesundheit', 'Gesundheit', 'aus', 'fix'], ['telekom', 'Telefon und Internet', 'aus', 'fix'], ['steuern', 'Steuern', 'aus', 'fix'], ['gebuehren', 'Bankgebühren', 'aus', 'fix'],
+  ['essen', 'Essen', 'aus', true], ['lebensmittel', 'Lebensmittel', 'aus', 'essen'], ['restaurant', 'Restaurant', 'aus', 'essen'], ['mittag', 'Mittagessen bei der Arbeit', 'aus', 'essen'],
+  ['verkehr', 'Mobilität', 'aus', true], ['oev', 'ÖV', 'aus', 'verkehr'], ['auto', 'Auto und Taxi', 'aus', 'verkehr'], ['arbeitsweg', 'Arbeitsweg', 'aus', 'verkehr'],
+  ['person', 'Persönliches', 'aus', true], ['einkauf', 'Einkäufe', 'aus', 'person'], ['freizeit', 'Freizeit', 'aus', 'person'], ['abos', 'Abonnements', 'aus', 'person'], ['bargeld', 'Bargeld', 'aus', 'person'], ['privat', 'Privat & TWINT', 'aus', 'person'],
+  ['reisen', 'Reisen', 'aus', true],
   [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['pruefung', 'Sparen für die Anwaltsprüfung', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
 ];
 const START_WORDS = {
   lohn: 'lohn,lohnzahlung,salär,gehalt,salaire',
-  wohnen: 'miete,mietzins,hypothek,hypothekarzins,nebenkosten,ewz,ekz,bkw,serafe',
-  lebensmittel: 'migros,coop,denner,aldi,lidl,volg,spar,bäckerei,metzgerei,alnatura',
-  restaurant: 'restaurant,mcdonald,burger king,starbucks,café,cafe,pizzeria,takeaway,just eat,uber eats,migros restaurant,coop restaurant',
-  verkehr: 'sbb,zvv,bls,postauto,mobility,uber,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt',
-  gesundheit: 'apotheke,arzt,arztpraxis,zahnarzt,spital,amavita,sunstore,krankenkasse,css,helsana,swica,sanitas,concordia,visana,kpt,assura,sympany,groupe mutuel',
-  versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise',
-  telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile',
-  steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer',
+  wohnen: 'miete,mietzins,hypothek,hypothekarzins,nebenkosten,ewz,ekz,bkw,serafe,elektrizitätswerk,energie wasser bern,iwb,ckw,groupe e,romande energie,energie 360,stadtwerke,gemeindewerke,swisscaution,firstcaution,wincasa,livit,immobilien',
+  lebensmittel: 'avec,markthalle im viadukt,bäckerei kleiner,vohdin,st. jakob beck,st. jakob kafi,bridge zürich,kkiosk,k kiosk,k-kiosk,migros,coop,denner,aldi,lidl,volg,spar,bäckerei,metzgerei,alnatura,migrolino,farmy,topcc,prodega,aligro,reformhaus,käserei,molkerei,hofladen,boulangerie,panetteria,boucherie,macelleria,konditorei,confiserie,sprüngli,läderach,backwerk',
+  restaurant: 'uzh,mensa uzh,kaufleuten,frau gerolds garten,not guilty,chop-stick,chop stick,samigo,fogo zürich,nude zürich,miro coffee,miró,restaurant,mcdonald,burger king,starbucks,café,cafe,pizzeria,takeaway,just eat,uber eats,migros restaurant,coop restaurant,ristorante,trattoria,osteria,brasserie,bistro,gasthof,gasthaus,imbiss,tea room,tea-room,tearoom,steakhouse,pizza,pizzakurier,kebab,kebap,döner,sushi,coffee,caffè,caffe,caffetteria,spettacolo,segafredo,kfc,subway,domino\'s,dominos,dieci,vapiano,tibits,hiltl,holy cow,five guys,brezelkönig,nordsee,negishi,yooji\'s,nooch,rice up,dean & david,eat.ch,smood,too good to go,selecta,autogrill',
+  mittag: 'kantine,personalrestaurant,betriebsrestaurant',
+  oev: 'sbb,zvv,bls,postauto,vbz,vbl,tnw,bvb,blt,tpg,bernmobil,ostwind,a-welle,rhb,rhätische bahn,zentralbahn,südostbahn,thurbo,fairtiq,swisspass,swiss pass,halbtax,generalabonnement,publibike',
+  auto: 'mobility,uber,taxi,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt,esso,bp,eni,ruedi rüssel,miniprix,tankomat,easypark,parkingpay,parkuhr,parkplatz,tiefgarage,vignette,autobahnvignette,garage,amag,pneu,touring club',
+  /* Gilt nur, falls jemand «ÖV» oder «Auto und Taxi» entfernt. Bei gleicher Länge zählt der frühere Eintrag. */
+  verkehr: 'sbb,zvv,bls,postauto,mobility,uber,taxi,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt',
+  gesundheit: 'apotheke,arzt,arztpraxis,zahnarzt,spital,amavita,sunstore,krankenkasse,css,helsana,swica,sanitas,concordia,visana,kpt,assura,sympany,groupe mutuel,toppharm,coop vitality,benu,medbase,drogerie,dropa,pharmacie,farmacia,bahnhofapotheke,physio,physiotherapie,dentalhygiene,augenarzt,hausarzt,ärztekasse,praxis,klinik,kantonsspital,universitätsspital,inselspital,permanence,viollier,unilabs,optiker,fielmann,visilab,mcoptic,kochoptik,atupri,ökk,egk',
+  versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise,vaudoise,smile.direct,smile direct,elvia,zurich insurance,rechtsschutz,protekta,gebäudeversicherung,suva',
+  telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile,digitec connect,m-budget mobile,migros mobile,coop mobile,aldi mobile,lidl connect,lebara,lycamobile,quickline,upc,iway,green.ch,spusu,talktalk,digital republic',
+  steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer,quellensteuer,kantonssteuer,staatssteuer,gemeindesteuer',
   /* Netflix und Ähnliches stehen auch bei Freizeit, falls jemand «Abonnements» entfernt. Bei gleicher Länge gilt der frühere Eintrag. */
-  abos: 'netflix,spotify,disney,fitness,activ fitness,basefit,kieser training,apple.com/bill,itunes,icloud,google one,youtube premium,google youtube,amazon prime,prime video,paramount+,sky switzerland,dazn,crunchyroll,deezer,tidal,audible,playstation plus,game pass,patreon,dropbox,microsoft,adobe,canva,openai,chatgpt,anthropic,claude.ai,1password,nordvpn,strava,duolingo,nzz,neue zürcher zeitung,tages-anzeiger,tagesanzeiger,tamedia,republik ag',
-  freizeit: 'netflix,spotify,disney,kino,theater,fitness,museum,steam',
-  reisen: 'hotel,hostel,jugendherberge,camping,airbnb,booking.com,expedia,ebookers,agoda,trivago,hotelplan,kuoni,tui,interrail,eurostar,flixbus,swiss international,swiss air lines,swiss.com,edelweiss air,helvetic airways,easyjet,ryanair,lufthansa,eurowings,wizz air,klm,air france,british airways,austrian airlines',
-  einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city',
+  abos: 'hbomax,hbo max,help.hbomax.com,netflix,spotify,disney,fitness,activ fitness,basefit,kieser training,apple.com/bill,itunes,icloud,google one,youtube premium,google youtube,amazon prime,prime video,paramount+,sky switzerland,dazn,crunchyroll,deezer,tidal,audible,playstation plus,game pass,patreon,dropbox,microsoft,adobe,canva,openai,chatgpt,anthropic,claude.ai,1password,nordvpn,strava,duolingo,nzz,neue zürcher zeitung,tages-anzeiger,tagesanzeiger,tamedia,republik ag,apple services,google storage,linkedin,github,notion,figma,zattoo,teleboy,blue tv,new york times,babbel,headspace,komoot,update fitness,puregym,clever fit,non-stop gym,nonstop gym,let\'s go fitness,holmes place,indigo fitness,urban sports,classpass,gymondo',
+  freizeit: 'kunsthaus zürich,landesmuseum,riffraff,schweizerisches nationalmuseum,netflix,spotify,disney,kino,theater,fitness,museum,steam,pathé,pathe,kitag,blue cinema,arena cinemas,cineplexx,ticketcorner,starticket,eventfrog,eventbrite,see tickets,seetickets,petzi,konzert,opernhaus,schauspielhaus,hallenbad,freibad,schwimmbad,thermalbad,alpamare,wellness,seilbahn,bergbahn,skilift,zoo,tierpark,bowling,minigolf,kletterhalle,kletterzentrum,boulder,europa-park,europapark,playstation,nintendo,epic games,blizzard,swisslos,loterie romande,bibliothek',
+  reisen: 'revolut,hotel,hostel,jugendherberge,camping,airbnb,booking.com,expedia,ebookers,agoda,trivago,hotelplan,kuoni,tui,interrail,eurostar,flixbus,swiss international,swiss air lines,swiss.com,edelweiss air,helvetic airways,easyjet,ryanair,lufthansa,eurowings,wizz air,klm,air france,british airways,austrian airlines,motel,ibis hotel,novotel,hilton,marriott,radisson,b&b hotel,ferienwohnung,reisebüro,globetrotter,getyourguide,tripadvisor,trip.com,trainline,omio,blablacar,sncf,deutsche bahn,db vertrieb,db fernverkehr,trenitalia,renfe,öbb,oebb,eurail,vueling,iberia,turkish airlines,emirates,qatar airways,duty free,dufry,rentalcars,europcar,sixt,hertz rent,avis rent',
+  einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city,globus,jelmoli,loeb ag,otto\'s,ottos,landi,coop bau,bauhaus,hornbach,obi,do it + garden,bau+hobby,micasa,melectronics,sportxx,interio,möbel pfister,pfister ag,conforama,xxxlutz,möbel,livique,lipo,jysk,maisons du monde,flying tiger,muji,uniqlo,c&a,pkz,we fashion,tally weijl,mango,bershka,pull & bear,pull&bear,stradivarius,massimo dutti,new yorker,snipes,foot locker,dosenbach,bata,intersport,sport 2000,transa,bächli bergsport,mammut,nike,adidas,import parfumerie,parfümerie,marionnaud,sephora,the body shop,lush,rituals,orell füssli,orell fuessli,ex libris,exlibris,weltbild,franz carl weber,smyths,lego,apple store,microspot,conrad electronic,steg electronics,fust,nettoshop,ricardo.ch,tutti.ch,anibis,aliexpress,temu,shein,ebay,etsy,asos,about you,aboutyou,bestsecret,best secret,vinted,blumen,fleurop,papeterie,office world,zooplus,qualipet,fressnapf,brockenhaus,brockenstube,swarovski,nespresso,la redoute,die post,post ch,postfiliale',
   bargeld: 'bancomat,bargeldbezug,barbezug,geldautomat',
-  gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr',
+  gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr,jahresgebühr,depotgebühr,sollzins',
+  person: 'coiffeur,coiffure,friseur,barbershop,barber shop,hairstyling,kosmetikstudio,nagelstudio,gidor,textilreinigung',
   anlegen: 'anlagekonto,kontoübertrag anlagekonto,anlagesparplan,fondssparplan,fondskauf,wertschriftenkauf,raiffeisen rio,swissquote,saxo bank,true wealth,truewealth,selma finance,findependent,inyova,degiro,interactive brokers',
   pruefung: 'sparen anwaltsprüfung,sparen für die anwaltsprüfung,sparplan anwaltsprüfung,sparkonto anwaltsprüfung',
   umbuchung: 'kontoübertrag,eigenübertrag,übertrag eigenes konto',
@@ -33,7 +40,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 8;                                         // 7: Reisen, 8: Referenzzeitraum
+const DATA_V = 11;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -52,13 +59,29 @@ function addTx(list, incoming) {
   }
   return list;
 }
-/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
-const NEW_CATS = ['reisen', 'anlegen', 'abos', 'pruefung'].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
+/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6, die Oberkategorien und die Unterkategorien von «Mobilität» mit Fassung 9, «Privat & TWINT» mit Fassung 10. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
+const TOPS = ['fix', 'essen', 'verkehr', 'person'], SUBS = ['mittag', 'oev', 'auto', 'arbeitsweg', 'privat'];
+const NEW_CATS = ['reisen', 'anlegen', 'abos', 'pruefung', ...TOPS, ...SUBS].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
+const ALIAS = { abos: ['abos', 'abo', 'abonnemente'], oev: ['oev', 'öffentlicher verkehr'], auto: ['auto', 'taxi'], mittag: ['mittagessen'] };
 function ownCat(cats, id) {
-  const d = NEW_CATS.find(c => c.id === id);
-  return cats.find(c => c.id === id) || (d && cats.find(c => c.k !== 'ein' && [d.n.toLowerCase(), ...(id === 'abos' ? ['abos', 'abo', 'abonnemente'] : [])].includes(c.n.trim().toLowerCase())));
+  const d = NEW_CATS.find(c => c.id === id), same = cats.find(c => c.id === id);
+  if (same || !d || TOPS.includes(id)) return same;
+  return cats.find(c => (SUBS.includes(id) ? c.k === 'aus' && !c.top : c.k !== 'ein') && [d.n.toLowerCase(), ...(ALIAS[id] || [])].includes(c.n.trim().toLowerCase()));
 }
-function withNewCats(cats, v) {
+function withNewCats(cats, v) { const all = withOldCats(cats, v); return v < 9 ? withTops(all) : v < 10 ? withPrivat(all) : all; }
+function withPrivat(cats) {
+  if (ownCat(cats, 'privat')) return cats;
+  const out = [...cats]; out.splice(out.findIndex(c => c.id === OPEN), 0, { ...NEW_CATS.find(c => c.id === 'privat'), ...(cats.some(c => c.id === 'person' && c.top) ? { p: 'person' } : {}) });
+  return out;
+}
+/* Umstieg auf Fassung 9: Die Startkategorien erhalten ihre Oberkategorie, eigene bleiben ohne, bis man sie selbst einordnet. */
+function withTops(cats) {
+  const out = cats.map(c => c.id === 'verkehr' && c.n === 'Verkehr' ? { ...c, n: 'Mobilität' } : { ...c });
+  for (const id of [...TOPS, ...SUBS]) if (!ownCat(out, id)) out.splice(out.findIndex(c => c.id === OPEN), 0, { ...NEW_CATS.find(c => c.id === id) });
+  for (const [id, , , p] of START_CATS) { const c = p && ownCat(out, id); if (!c || c.k !== 'aus') continue; if (p === true) c.top = true; else c.p = p; }
+  return out;
+}
+function withOldCats(cats, v) {
   const out = [...cats], put = (id, at) => { if (!ownCat(cats, id)) out.splice(at < 0 ? out.length : at, 0, { ...NEW_CATS.find(c => c.id === id) }); };
   const open = out.findIndex(c => c.id === OPEN), tel = out.findIndex(c => c.id === 'telekom');
   if (v < 5) put('abos', tel < 0 ? open : tel + 1);
@@ -70,7 +93,33 @@ function withNewCats(cats, v) {
   return out.map(c => c === own ? { ...c, k: 'anlage' } : c);
 }
 function emptyState() {
-  return { v: DATA_V, tx: [], rules: [], imports: [], plans: {}, worth: {}, trips: [], home: {}, cats: START_CATS.map(([id, n, k]) => ({ id, n, k, b: 0 })) };
+  return { v: DATA_V, tx: [], rules: [], imports: [], plans: {}, worth: {}, trips: [], home: {}, cats: START_CATS.map(([id, n, k, p]) => ({ id, n, k, b: 0, ...(p === true ? { top: true } : p ? { p } : {}) })) };
+}
+
+/* ---------- Ober- und Unterkategorien ----------
+   Eine Ausgabenkategorie mit top ist eine Oberkategorie, p nennt die Oberkategorie einer Unterkategorie. Ohne beides ist sie noch nicht eingeordnet.
+   Direkt auf eine Oberkategorie gebucht wird nur, was in keine Unterkategorie passt («allgemein»). «Reisen» hat keine Unterkategorien, weil die Reisen damit rechnen. */
+const rankOf = c => { const at = id => START_CATS.findIndex(z => z[0] === id), i = at(c.id); return i >= 0 ? i : at('reisen') - 0.5; };
+const byRank = list => [...list].sort((a, b) => rankOf(a) - rankOf(b));
+const topsOf = s => byRank(s.cats.filter(c => c.top));
+const kidsOf = (s, c) => c.top ? byRank(s.cats.filter(z => z.p === c.id)) : [];
+const looseOf = s => s.cats.filter(c => c.k === 'aus' && !c.top && !c.p && c.id !== OPEN);
+const parentOf = (s, c) => c.p && s.cats.find(z => z.id === c.p);
+const canHold = (s, c) => c.top && c !== travelCat(s);    // kann Unterkategorien haben
+/* Ungültige Zuordnungen fallen weg, zum Beispiel wenn die Oberkategorie auf einem anderen Gerät entfernt wurde */
+function cleanTops(cats) {
+  for (const c of cats) if (c.k !== 'aus' || c.id === OPEN) delete c.top;
+  const trip = ownCat(cats, 'reisen');
+  for (const c of cats) if (c.p !== undefined && (c.k !== 'aus' || c.id === OPEN || c.top || c === trip || !cats.some(z => z.id === c.p && z.top && z !== trip))) delete c.p;
+  return cats;
+}
+/* Budgets auf beiden Ebenen, ohne doppelt zu zählen. get(c) = Betrag, der bei der Kategorie selbst steht.
+   Monatsbudget: Der Betrag der Oberkategorie gilt für alles zusammen, mindestens aber die Summe der Unterkategorien.
+   Planung (add): Jeder Posten zählt für sich, ein Posten auf der Oberkategorie kommt also zu denen der Unterkategorien dazu.
+   rest = was bei der Oberkategorie für alles ohne eigenes Budget bleibt */
+function limits(s, get, add) {
+  const kids = c => kidsOf(s, c).reduce((n, z) => n + get(z), 0);
+  return { get, kids, rest: c => add ? get(c) : c.top ? Math.max(0, get(c) - kids(c)) : get(c), total: c => add ? get(c) + kids(c) : Math.max(get(c), kids(c)) };
 }
 
 /* ---------- Zahlen und Daten (Beträge immer in ganzen Rappen) ---------- */
@@ -290,24 +339,51 @@ function dropDoubles(s, sets) {
 
 /* ---------- Kategorien ---------- */
 const reCache = new Map();
+/* «Bäckerei», «BAECKEREI» und «Backerei» sollen gleich gelten: Kartentexte kommen oft ohne Umlaute und Akzente. Beide Seiten werden gleich vereinfacht. */
+const flats = new Map();
+function flat(s) {
+  let f = flats.get(s);
+  if (f === undefined) { if (flats.size > 60000) flats.clear(); flats.set(s, f = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/([aou])e/g, '$1')); }
+  return f;
+}
 function hasWord(text, w) {
   let re = reCache.get(w);
   if (!re) {
-    const e = w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const e = flat(w.toLowerCase()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     re = new RegExp('(^|[^\\p{L}\\p{N}])' + e + (w.length <= 5 ? '(?![\\p{L}\\p{N}])' : ''), 'u');
     reCache.set(w, re);
   }
-  return re.test(text);
+  return re.test(flat(text));
 }
+/* Welche bekannten Namen in einem Text stehen, ändert sich nie. Gemerkt, weil jede Ansicht alle Buchungen durchgeht. */
+const wordHits = new Map();
+/* Bekannte Namen nach ihren ersten zwei Zeichen: Geprüft wird nur, was an einem Wortanfang im Text überhaupt passen kann. */
+let wordHeads = null;
+function wordsIn(low) {
+  if (!wordHeads) { wordHeads = new Map(); WORDS.forEach((x, i) => { const h = flat(x.w).slice(0, 2); wordHeads.get(h)?.push(i) || wordHeads.set(h, [i]); }); }
+  const f = flat(low), heads = new Set();
+  for (let i = 0; i < f.length; i++) if (!i || !/[\p{L}\p{N}]/u.test(f[i - 1])) heads.add(f.slice(i, i + 2));
+  return [...heads].flatMap(h => wordHeads.get(h) || []).sort((a, b) => a - b).map(i => WORDS[i]).filter(x => hasWord(low, x.w));
+}
+function knownWords(low) {
+  let l = wordHits.get(low);
+  if (!l) { if (wordHits.size > 30000) wordHits.clear(); wordHits.set(low, l = wordsIn(low)); }
+  return l;
+}
+/* Reihenfolge: von Hand gewählt, eigene Regeln, bekannte Namen, Regeln von Claude (ki), dann das Verzeichnis und zuletzt, ob die Zahlung privat aussieht. Was weiter hinten steht, füllt nur Lücken und überschreibt nie etwas. */
+function ruleOf(s, t, get) {
+  const low = t.t.toLowerCase(), best = list => list.filter(r => get(r.c)).sort((a, b) => b.w.length - a.w.length)[0], own = ki => best(s.rules.filter(r => !!r.ki === ki && hasWord(low, r.w)));
+  const known = knownWords(low);
+  return own(false) || (t.a > 0 && best(known.filter(x => x.c === 'lohn'))) || best(t.a > 0 ? known : known.filter(x => x.c !== 'lohn')) || own(true) || (t.a < 0 && best([{ w: '', c: dirCat(t.t) }]));
+}
+const catGet = s => id => s.cats.find(c => c.id === id) || ownCat(s.cats, id);
 function catOf(s, t) {
-  const get = id => s.cats.find(c => c.id === id) || ownCat(s.cats, id);
+  const get = catGet(s);
   if (t.c && get(t.c)) return get(t.c);
-  const low = t.t.toLowerCase();
-  const pick = list => list.filter(r => get(r.c) && hasWord(low, r.w)).sort((a, b) => b.w.length - a.w.length)[0];
-  let r = pick(s.rules);
-  if (!r) r = t.a > 0 ? pick(WORDS.filter(x => x.c === 'lohn')) || pick(WORDS) : pick(WORDS.filter(x => x.c !== 'lohn'));
-  return (r && get(r.c)) || (t.a > 0 && get('ein')) || get(OPEN);
+  const r = ruleOf(s, t, get);
+  return (r && get(r.c)) || (isPrivate(t) && get('privat')) || (t.a > 0 && get('ein')) || get(OPEN);
 }
+const byClaude = (s, t) => { if (!s.rules.some(r => r.ki)) return false; const get = catGet(s); return !(t.c && get(t.c)) && !!ruleOf(s, t, get)?.ki; };
 /* inn, out, inv und rest folgen genau den Buchungen. by enthält zusätzlich, was die Reisen zwischen den Kategorien verschieben:
    est = geschätzter Alltag je Kategorie, minus = so viel weniger zählt bei «Reisen», shift = Unterschied zu out, wenn eine Reise in einem anderen Monat bezahlt wurde */
 function sums(s, month, trips = tripInfo(s)) {
@@ -324,6 +400,8 @@ function sums(s, month, trips = tripInfo(s)) {
 }
 const FILLER = /^(einkauf|kartenzahlung|zahlung|debitkarte|kreditkarte|karte|e-banking|auftrag|dauerauftrag|gutschrift|belastung|lastschrift|vergütung|twint|maestro|visa|mastercard|debit|zu|gunsten|an|von|vom|nr\.?|chf|mobile|ebill|online|ag|gmbh|sa)$/i;
 function guessWord(text) {
+  const who = personOf(text)?.w; if (who) return who;
+  const name = merchantName(text).split(' ').slice(0, 2).join(' '); if (name) return name;
   const words = [];
   for (const w of text.split(/[\s,;]+/)) {
     if (/\d/.test(w) || FILLER.test(w) || !/\p{L}/u.test(w)) { if (words.length) break; continue; }
@@ -400,7 +478,10 @@ function refDaily(s) {
 const refFar = (now, a) => Math.abs(now - a) >= 2000 && Math.abs(now - a) >= now * 0.1;
 function planGaps(s, y) {
   const p = s.plans[y]; if (y + '-12' <= refOf(s).to) return [];
-  return refDaily(s).rows.map(({ c, a }) => {
+  /* Steht der Betrag bei der Oberkategorie, wird er mit allem verglichen, was darunter keinen eigenen Posten hat */
+  const has = c => p.items.some(i => i.c === c.id && i.a > 0 && !JOB_ITEMS.includes(i.n)), sum = new Map();
+  for (const { c, a } of refDaily(s).rows) { const up = parentOf(s, c), to = up && !has(c) && has(up) ? up : c; sum.set(to, (sum.get(to) || 0) + a); }
+  return [...sum].map(([c, a]) => {
     const own = p.items.filter(i => i.c === c.id && !JOB_ITEMS.includes(i.n)), used = own.filter(i => i.a > 0), i = used[0] || own[0], monthly = used.length === 1 && i.r === 1;
     const now = monthly ? i.a : Math.round(used.reduce((n, z) => n + yearSum(z), 0) / 12);
     return { id: c.id, n: c.id === OPEN ? 'Übriges' : c.n, now, a, put: used.length > 1 ? null : () => { if (!i) p.items.push({ id: uid(), n: c.id === OPEN ? 'Übriges' : c.n, c: c.id, a, r: 1, m: 1, e: 12 }); else Object.assign(i, monthly ? { a } : { a, r: 1, m: 1, e: 12 }); } };
@@ -408,7 +489,7 @@ function planGaps(s, y) {
 }
 function examGaps(s) {
   const by = new Map();
-  for (const { c, a } of refDaily(s).rows) { const find = id => s.exam.items.find(i => i.r === 1 && i.id === id), i = find('leben-' + c.id) || find('leben-alltag'); if (i) by.set(i, (by.get(i) || 0) + a); }
+  for (const { c, a } of refDaily(s).rows) { const find = id => s.exam.items.find(i => i.r === 1 && i.id === id), i = find('leben-' + c.id) || (c.p && find('leben-' + c.p)) || find('leben-alltag'); if (i) by.set(i, (by.get(i) || 0) + a); }
   return [...by].map(([i, a]) => ({ id: i.id, n: i.n, now: i.a, a, put: () => { i.a = a; } })).filter(g => refFar(g.now, g.a));
 }
 /* Vorschlag für die Planung: Alltag aus dem Referenzzeitraum, Einnahmen und Fixkosten aus den letzten zwölf Monaten, damit Jahresrechnungen nicht fehlen */
@@ -433,19 +514,22 @@ function suggest(s) {
 }
 /* Name, Kategorie, Rhythmus, Monat, Art: 'job' = beginnt mit der Stelle, 'neu' = immer zum Ausfüllen anbieten */
 const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mietkaution', 'wohnen', 12, 1, 'neu'], ['Umzug und Einrichtung', 'wohnen', 12, 1, 'neu'], ['Strom und Nebenkosten', 'wohnen', 1, 1], ['Serafe', 'wohnen', 12, 1],
-  ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'restaurant', 1, 1, 'job'], ['Verkehr', 'verkehr', 1, 1], ['Arbeitsweg', 'verkehr', 1, 1, 'job'],
+  ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'mittag', 1, 1, 'job'], ['ÖV', 'oev', 1, 1], ['Arbeitsweg', 'arbeitsweg', 1, 1, 'job'],
   ['Krankenkasse', 'gesundheit', 1, 1], ['Franchise und Selbstbehalt', 'gesundheit', 12, 6], ['Hausrat und Haftpflicht', 'versicherung', 12, 1], ['Telefon und Internet', 'telekom', 1, 1], ['Bankgebühren', 'gebuehren', 1, 1],
   ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Abonnements', 'abos', 1, 1], ['Ferien', 'reisen', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1], ['Geld anlegen', 'anlegen', 1, 1]];
-const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || (c === 'reisen' ? 'freizeit' : c), ...r]);
+const INSTEAD = { reisen: 'freizeit', mittag: 'restaurant', oev: 'verkehr', arbeitsweg: 'verkehr' };   // falls jemand die Kategorie entfernt hat
+const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || INSTEAD[c] || c, ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
 /* Laufende Posten ins nächste Jahr mitnehmen: beendete fallen weg, unterjährig begonnene laufen ab Januar */
 const nextItems = items => items.filter(i => i.id !== 'pruefung' && (i.r === 12 || i.e === 12)).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
 
 /* Alltag aus den Buchungen, Einnahmen und Fixkosten als leere Posten zum Ausfüllen */
-const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];
+const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];      // gilt, solange sie keine Oberkategorie haben
+const isFixed = c => c.id === 'fix' || c.p === 'fix' || (!c.p && !c.top && FIXED.includes(c.id));
 function suggestDaily(s) {
-  const kind = new Map(s.cats.map(c => [c.id, c.k])), daily = suggest(s).filter(i => kind.get(i.c) === 'aus' && !FIXED.includes(i.c)), have = new Set(daily.map(i => i.c));
+  const kind = new Map(s.cats.map(c => [c.id, c.k])), all = suggest(s).filter(i => kind.get(i.c) === 'aus'), daily = all.filter(i => !isFixed(s.cats.find(c => c.id === i.c))), have = new Set(daily.map(i => i.c));
   const blank = templateFor(s).filter(([, c, , , k]) => kind.has(c) && (!have.has(c) || k)).map(([n, c, r, m]) => ({ n, c, a: 0, r, m, e: 12 }));
+  for (const i of all) if (!daily.includes(i) && !blank.some(z => z.c === i.c)) blank.push({ ...i, a: 0 });      // eigene Fixkosten
   return [...blank, ...daily];
 }
 /* Neue Stelle: Monatslohn ab Startmonat, 13. Monatslohn anteilig nach gearbeiteten Monaten.
@@ -457,7 +541,20 @@ const newJob = (net, from, extra, y, day = 1) => [...(day > 1 ? [firstPay(net, y
 
 /* ---------- Anwaltsprüfung: Bedarf für die Lernzeit, Sparplan bis dahin, Umsetzung Monat für Monat ----------
    s.exam: from = erster Sparmonat, learn = erster Lernmonat, exam = Prüfungsmonat, back = erster Monat mit vollem Lohn, have = am Anfang von «from» schon gespart,
-   rate = Sparrate pro Monat, pay = Nettolohn pro Monat in der Lernzeit, own = liegt auf eigenem Konto, items = Kosten (r 1: jeden Lernmonat, 0: einmal), log = von Hand eingetragene Beträge je Monat */
+   rate = Sparrate pro Monat, pay = Nettolohn pro Monat in der Lernzeit, own = liegt auf eigenem Konto, items = Kosten (r 1: jeden Lernmonat, 0: einmal), log = von Hand eingetragene Beträge je Monat
+   flow = Ablauf in Abschnitten, je in Monaten: a = lernen bis zur schriftlichen Prüfung, w = arbeiten bis zum Resultat, b = lernen bis zur mündlichen Prüfung, z = danach bis zum ersten Lohn.
+   Mit flow ergeben sich exam (mündliche Prüfung) und back daraus. keep = was in der Arbeitszeit w pro Monat zurückgelegt wird, die Lebenskosten deckt dann der Lohn.
+   Sparpläne aus Fassung 10 haben kein flow und rechnen wie bisher mit einer einzigen Lernzeit. */
+const FLOW = { a: 6, w: 3, b: 6, z: 0 }, FLOW_MAX = 24, FLOW_START = '2028-05', EXAM_FEE = 300000;
+const flowDates = (learn, f) => ({ exam: shiftMonth(learn, f.a + f.w + f.b - 1), back: shiftMonth(learn, f.a + f.w + f.b + f.z) });
+const writtenExam = e => shiftMonth(e.learn, e.flow.a - 1);
+const isWork = (e, m) => !!e.flow && m > writtenExam(e) && m <= shiftMonth(e.learn, e.flow.a + e.flow.w - 1);
+const setFlow = (e, f, learn = e.learn) => Object.assign(e, { learn, flow: { ...e.flow, ...f } }, flowDates(learn, { ...e.flow, ...f }));
+/* Bestehenden Sparplan auf den Ablauf in Zürich umstellen. Kosten, Sparrate, Anfangsbetrag und Einträge bleiben. */
+function useFlow(e) {
+  setFlow(e, FLOW, e.from < FLOW_START ? FLOW_START : e.learn); e.keep ??= 0;
+  const fee = e.items.find(i => i.id === 'gebuehr'); if (fee && !fee.a) fee.a = EXAM_FEE;
+}
 const examCat = s => ownCat(s.cats, 'pruefung');
 const monthNo = m => +m.slice(0, 4) * 12 + +m.slice(5), gapOf = (a, b) => monthNo(b) - monthNo(a);
 const EXAM_COSTS = [['leben-wohnen', 'Wohnen', 1], ['leben-lebensmittel', 'Lebensmittel', 1], ['leben-gesundheit', 'Krankenkasse und Gesundheit', 1], ['leben-alltag', 'Übriger Alltag', 1], ['unfall', 'Unfalldeckung der Krankenkasse', 1],
@@ -471,9 +568,9 @@ function livingCosts(s, y) {
 }
 function newExam(s, now = thisMonth()) {
   const jobs = Object.entries(s.plans).flatMap(([y, p]) => p.items.filter(i => i.c === 'lohn' && i.a > 0).map(i => y + '-' + String(i.m).padStart(2, '0'))).filter(m => m >= now).sort();
-  const from = jobs[0] || now, learn = shiftMonth(from, 12), y = latestPlan(s), living = y ? livingCosts(s, y) : [];
-  return { from, learn, exam: shiftMonth(learn, 3), back: shiftMonth(learn, 5), have: 0, rate: 0, pay: 0, own: true, log: {},
-    items: [...living, ...EXAM_COSTS.filter(([id]) => !living.length || !id.startsWith('leben-')).map(([id, n, r]) => ({ id, n, a: 0, r }))] };
+  const from = jobs[0] || now, learn = from < FLOW_START ? FLOW_START : shiftMonth(from, 12), y = latestPlan(s), living = y ? livingCosts(s, y) : [];
+  return { from, learn, ...flowDates(learn, FLOW), flow: { ...FLOW }, keep: 0, have: 0, rate: 0, pay: 0, own: true, log: {},
+    items: [...living, ...EXAM_COSTS.filter(([id]) => !living.length || !id.startsWith('leben-')).map(([id, n, r]) => ({ id, n, a: id === 'gebuehr' ? EXAM_FEE : 0, r }))] };
 }
 /* In einem Monat zurückgelegt. Buchungen gehen vor, sonst gilt der Eintrag von Hand. */
 function examPaid(s) {
@@ -483,7 +580,10 @@ function examPaid(s) {
   return by;
 }
 function examStatus(s, now = thisMonth()) {
-  const e = s.exam, cost = r => e.items.filter(i => i.r === r).reduce((n, i) => n + i.a, 0), mon = cost(1), once = cost(0), gap = Math.max(0, mon - e.pay), n = gapOf(e.learn, e.back), target = n * gap + once;
+  const e = s.exam, cost = r => e.items.filter(i => i.r === r).reduce((n, i) => n + i.a, 0), mon = cost(1), once = cost(0), gap = Math.max(0, mon - e.pay), w = e.flow ? e.flow.w : 0, n = gapOf(e.learn, e.back) - w, keep = w ? e.keep : 0;
+  /* Zielbetrag = tiefster Punkt des Verlaufs: rückwärts gerechnet, was am Ende jedes Monats noch da sein muss, damit es bis zum nächsten Lohn reicht. */
+  const planOf = m => isWork(e, m) ? keep : -(gap + (m === e.learn ? once : 0)), hold = new Map(); let target = 0;
+  for (let m = shiftMonth(e.back, -1); m >= e.learn; m = shiftMonth(m, -1)) { hold.set(m, target); target = Math.max(0, target - planOf(m)); }
   const by = examPaid(s), total = [...by].reduce((x, [m, p]) => m >= e.from && m <= now ? x + p.a : x, e.have), paid = by.get(now)?.a || 0;
   const phase = now < e.from ? 'vorher' : now < e.learn ? 'sparen' : now < e.back ? 'lernen' : 'fertig', cur = phase === 'sparen';
   const future = Math.max(0, gapOf(phase === 'vorher' ? e.from : shiftMonth(now, 1), e.learn)), open = cur ? Math.max(0, e.rate - paid) : 0;
@@ -494,12 +594,12 @@ function examStatus(s, now = thisMonth()) {
   const later = short > 0 && e.rate > 0 ? Math.ceil(short / e.rate) : 0, rows = [];
   let bal = e.have;
   for (let m = e.from; m < e.back; m = shiftMonth(m, 1)) {
-    const learn = m >= e.learn, plan = learn ? -(gap + (m === e.learn ? once : 0)) : e.rate, p = by.get(m), past = m <= now;
-    if (past) bal += p?.a || 0; if (m === now) bal += learn ? 0 : open; if (!past) bal += plan;
-    rows.push({ m, learn, plan, past, paid: p?.a || 0, hand: !!p?.hand, booked: !!p && !p.hand, bal });
+    const work = isWork(e, m), learn = m >= e.learn && !work, plan = m >= e.learn ? planOf(m) : e.rate, p = by.get(m), past = m <= now;
+    if (past) bal += p?.a || 0; if (m === now) bal += learn ? 0 : work ? Math.max(0, keep - paid) : open; if (!past) bal += plan;
+    rows.push({ m, learn, work, plan, past, paid: p?.a || 0, hand: !!p?.hand, booked: !!p && !p.hand, bal });
   }
-  const soll = target - once - gap * (gapOf(e.learn, now) + 1);       // in der Lernzeit: was Ende dieses Monats noch da sein sollte
-  return { mon, once, gap, n, target, total, paid, phase, future, open, proj, short, need, later, rows, soll };
+  const soll = hold.get(now) || 0;       // in der Lernzeit: was Ende dieses Monats noch da sein sollte
+  return { mon, once, gap, n, w, keep, work: isWork(e, now), target, total, paid, phase, future, open, proj, short, need, later, rows, soll };
 }
 /* Was die Jahresplanung in den Sparmonaten im Schnitt übrig lässt: nach Steuerrückstellung, vor Sparrate und Anlegen */
 function examRoom(s, now = thisMonth()) {
@@ -517,7 +617,7 @@ function examRoom(s, now = thisMonth()) {
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;
 function investMonth(s, m) {
   const x = sums(s, m, null), e = s.exam, y = m.slice(0, 4), n = +m.slice(5), p = hasPlan(s, y) ? s.plans[y] : null, paid = examPaid(s).get(m), booked = paid && !paid.hand ? paid.a : 0;
-  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : 0), tax = p && n >= p.tax.m ? p.tax.a : 0;
+  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0), tax = p && n >= p.tax.m ? p.tax.a : 0;
   /* Rücklage für Rechnungen, die nicht jeden Monat kommen. Ist diesen Monat eine fällig, steckt sie schon in den Ausgaben. */
   const rare = p ? p.items.filter(i => i.r !== 1 && s.cats.find(c => c.id === i.c).k === 'aus' && !(i.c === 'steuern' && (p.tax.a || p.tax.s))) : [];
   const later = Math.max(0, Math.ceil(rare.reduce((z, i) => z + yearSum(i), 0) / 12) - rare.reduce((z, i) => z + due(i, n), 0)), done = x.inv - booked;
@@ -543,10 +643,11 @@ function linkPlan(s, add) {
 function readExam(x) {
   if (x === undefined || x === null) return undefined;
   const mon = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m), sum = a => Number.isSafeInteger(a) && a >= 0, log = x.log ?? {}, seen = new Set();
+  const len = (n, min) => Number.isInteger(n) && n >= min && n <= FLOW_MAX, f = x.flow, flow = f ? { a: f.a, w: f.w, b: f.b, z: f.z } : null;
   if (![x.from, x.learn, x.exam, x.back].every(mon) || !(x.from < x.learn && x.learn <= x.exam && x.learn < x.back && x.exam <= x.back) || ![x.have, x.rate, x.pay].every(sum) || !Array.isArray(x.items) ||
-    !x.items.every(i => i && typeof i.id === 'string' && !seen.has(i.id) && seen.add(i.id) && typeof i.n === 'string' && sum(i.a) && (i.r === 0 || i.r === 1)) || typeof log !== 'object' || Array.isArray(log) || !Object.entries(log).every(([m, a]) => mon(m) && Number.isSafeInteger(a)))
+    !x.items.every(i => i && typeof i.id === 'string' && !seen.has(i.id) && seen.add(i.id) && typeof i.n === 'string' && sum(i.a) && (i.r === 0 || i.r === 1)) || (flow && !(len(f.a, 1) && len(f.w, 0) && len(f.b, 0) && len(f.z, 0) && sum(x.keep ?? 0))) || typeof log !== 'object' || Array.isArray(log) || !Object.entries(log).every(([m, a]) => mon(m) && Number.isSafeInteger(a)))
     throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
-  return { from: x.from, learn: x.learn, exam: x.exam, back: x.back, have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
+  return { from: x.from, learn: x.learn, ...(flow ? { ...flowDates(x.learn, flow), flow, keep: x.keep ?? 0 } : { exam: x.exam, back: x.back }), have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
 }
 
 /* ---------- Reisen: üblicher Alltag und Mehrkosten ----------
@@ -554,10 +655,12 @@ function readExam(x) {
    Kosten = Buchungen der Kategorie «Reisen» in dieser Zeit und bis 7 Tage davor, plus Rest der letzten Reise, minus Restguthaben.
    Üblicher Alltag = Tagesdurchschnitt der Tage zuhause im Referenzzeitraum × Reisetage, minus was in dieser Zeit ohnehin für den Alltag gebucht wurde. Der Rest der Kosten sind Mehrkosten.
    moves sind reine Rechengrössen: Sie verschieben den üblichen Alltag von «Reisen» in die Alltagskategorien. Die Buchungen bleiben, wie sie sind. */
-const HOME = ['lebensmittel', 'restaurant', 'verkehr', 'freizeit', 'bargeld'];
+const HOME = ['essen', 'lebensmittel', 'restaurant', 'verkehr', 'freizeit', 'bargeld'];
 const travelCat = s => { const c = ownCat(s.cats, 'reisen'); return c?.k === 'aus' ? c : null; };
 const homeCats = s => s.cats.filter(c => isDaily(c) && c !== travelCat(s));        // stehen als Alltag zur Wahl
-const isHome = (s, c) => s.home[c.id] ?? HOME.includes(c.id);
+/* Ohne eigene Wahl gilt für eine Unterkategorie, was für ihre Oberkategorie gilt */
+const isHome = (s, c) => s.home[c.id] ?? s.home[c.p] ?? (HOME.includes(c.id) || HOME.includes(c.p));
+function setHome(s, c, on) { const old = kidsOf(s, c).map(z => [z, isHome(s, z)]); delete s.home[c.id]; if (isHome(s, c) !== on) s.home[c.id] = on; for (const [z, was] of old) if (isHome(s, z) !== was) s.home[z.id] = was; }
 const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const tripClash = (s, from, to, but) => s.trips.find(t => t !== but && t.from <= to && t.to >= from);
 /* Betrag ohne Rundungsverlust auf n Teile verteilen */
@@ -617,7 +720,7 @@ function readTrips(list) {
    Verglichen wird nur der Alltag. Fixkosten lassen sich von Monat zu Monat kaum beeinflussen. */
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const weekOf = d => addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));      // Montag dieser Woche
-const isDaily = c => c.k === 'aus' && c.id !== OPEN && !FIXED.includes(c.id);
+const isDaily = c => c.k === 'aus' && c.id !== OPEN && !isFixed(c);
 const dataTill = s => { const now = today(); return s.tx.reduce((m, t) => t.d > m && t.d <= now ? t.d : m, ''); };
 const spanOf = (scope, key) => scope === 'woche' ? [key, addDays(key, 6)] : [key + '-01', key + '-' + String(daysIn(key.slice(0, 4), +key.slice(5))).padStart(2, '0')];
 const shiftSpan = (scope, key, n) => scope === 'woche' ? addDays(key, 7 * n) : shiftMonth(key, n);
@@ -629,23 +732,26 @@ function review(s, scope, key, tag = new Map()) {
   const part = ([x, y]) => { const by = new Map(), est = new Map(); let n = 0, fixed = 0, away = 0, loose = 0; for (const t of s.tx) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (c === travel && !trips?.owner.has(t)) loose -= t.a; if (c === travel && trips) away -= t.a; else if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; }
     for (const m of trips?.moves || []) if (m.d >= x && m.d <= y && m.d <= till) { if (m.c === trips.cat.id) away -= m.a; else { n++; est.set(m.c, (est.get(m.c) || 0) - m.a); } }
     return { by, est, n, fixed, away, loose }; };
-  const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), all = (p, c) => sum(p.by.get(c.id)) + (p.est.get(c.id) || 0), prior = [], fixed = [], [ra, rb] = refDays(s);
+  const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), all = (p, l) => l.reduce((n, c) => n + sum(p.by.get(c.id)) + (p.est.get(c.id) || 0), 0), prior = [], fixed = [], [ra, rb] = refDays(s);
   for (let i = 1; i <= (week ? 8 : 6); i++) { const k = shiftSpan(scope, key, -i), [x, y] = spanOf(scope, k); if (first > (week ? x : addDays(x, 4))) break; const p = part([x, y]); if (p.n) prior.push(p); }
   for (let k = week ? weekOf(addDays(ra, 6)) : ra.slice(0, 7); spanOf(scope, k)[1] <= rb; k = shiftSpan(scope, k, 1)) { if (k === key || !isWhole(first, till, spanOf(scope, k), week)) continue; const p = part(spanOf(scope, k)); if (p.n) fixed.push({ ...p, k }); }
   const byRef = fixed.length >= (week ? 2 : 1), refs = byRef ? fixed : prior;
   const known = refs.length >= (week ? 2 : 1), m = a.slice(0, 7), pb = planBudget(s, m), items = pb ? s.plans[m.slice(0, 4)].items : [], days = daysIn(m.slice(0, 4), +m.slice(5));
   /* Für eine Woche zählt vom Budget nur, was jeden Monat anfällt */
-  const budget = c => !week ? (pb ? pb.get(c.id) || 0 : c.b) : Math.round((pb ? items.filter(i => i.c === c.id && i.r === 1).reduce((n, i) => n + due(i, +m.slice(5)), 0) : c.b) * 7 / days);
-  const mean = f => refs.reduce((n, r) => n + f(r), 0) / refs.length, min = week ? 1000 : 2000, rows = [];
-  for (const c of s.cats.filter(c => isDaily(c) && !(trips && c === travel))) {
-    const tx = (now.by.get(c.id) || []).sort((p, q) => p.a - q.a), est = now.est.get(c.id) || 0, spent = sum(tx) + est, set = budget(c), usual = known ? Math.max(0, Math.round(mean(r => all(r, c)))) : null, full = refs.filter(r => !r.est.get(c.id)), yard = set || usual;
+  const lim = limits(s, c => !pb ? c.b : week ? items.filter(i => i.c === c.id && i.r === 1).reduce((n, i) => n + due(i, +m.slice(5)), 0) : pb.get(c.id) || 0, !!pb), scale = v => week ? Math.round(v * 7 / days) : v;
+  const mean = f => refs.reduce((n, r) => n + f(r), 0) / refs.length, min = week ? 1000 : 2000, rows = [], heads = new Map();
+  /* Hat nur die Oberkategorie ein Budget, werden ihre Unterkategorien ohne eigenes zusammen damit verglichen. So zählt jedes Budget und jede Ausgabe genau einmal. */
+  for (const c of s.cats.filter(c => isDaily(c) && !(trips && c === travel))) { const up = parentOf(s, c), to = up && !lim.get(c) && lim.rest(up) > 0 ? up : c; heads.set(to, [...heads.get(to) || [], c]); }
+  for (const [c, l] of heads) {
+    const tx = l.flatMap(z => now.by.get(z.id) || []).sort((p, q) => p.a - q.a), est = l.reduce((n, z) => n + (now.est.get(z.id) || 0), 0), spent = sum(tx) + est, set = scale(lim.rest(c)), usual = known ? Math.max(0, Math.round(mean(r => all(r, l)))) : null, full = refs.filter(r => !l.some(z => r.est.get(z.id))), yard = set || usual;
     if (!tx.length && !est && !yard) continue;
-    let streak = 0; if (set) for (const r of prior) { if (all(r, c) > set * 1.1) streak++; else break; }
-    rows.push({ c, tx, est, spent, yard, set: set > 0, diff: yard === null ? 0 : spent - yard, streak, n: tx.length, usualN: known && full.length ? full.reduce((n, r) => n + (r.by.get(c.id) || []).length, 0) / full.length : 0, usual });
+    let streak = 0; if (set) for (const r of prior) { if (all(r, l) > set * 1.1) streak++; else break; }
+    const kids = kidsOf(s, c).length, name = !kids || l.length > kids ? c.n : l.length > 1 ? c.n + ', Rest' : c.n + ' allgemein';
+    rows.push({ c, name, key: l.length > 1 ? 'g:' + c.id : c.id, tx, est, spent, yard, set: set > 0, diff: yard === null ? 0 : spent - yard, streak, n: tx.length, usualN: known && full.length ? full.reduce((n, r) => n + l.reduce((x, z) => x + (r.by.get(z.id) || []).length, 0), 0) / full.length : 0, usual });
   }
   const over = r => r.yard !== null && r.diff >= min && r.diff >= r.yard * 0.1, spent = rows.reduce((n, r) => n + r.spent, 0), comparable = rows.some(r => r.yard !== null), frame = rows.reduce((n, r) => n + (r.yard || 0), 0);
   const worse = rows.filter(over).sort((p, q) => q.diff - p.diff), better = done ? rows.filter(r => r.yard && -r.diff >= min && -r.diff >= r.yard * 0.1).sort((p, q) => p.diff - q.diff) : [];
-  return { scope, key, a, b, done, till, min, rows, worse, better, spent, frame, comparable, diff: spent - frame, fixed: now.fixed, n: now.n, away: now.away, loose: now.loose, split: !!trips,
+  return { scope, key, a, b, done, till, min, rows, spentOf: c => all(now, [c]), estOf: c => now.est.get(c.id) || 0, txOf: c => now.by.get(c.id) || [], worse, better, spent, frame, comparable, diff: spent - frame, fixed: now.fixed, n: now.n, away: now.away, loose: now.loose, split: !!trips,
     trips: (trips?.list || []).filter(x => (x.t.from <= b && x.t.to >= a) || x.tx.some(t => t.d >= a && t.d <= b)), refs: refs.length, ref: byRef ? { from: fixed[0].k, to: fixed.at(-1).k, inside: fixed[0].k < key && key < fixed.at(-1).k } : null, budgets: rows.some(r => r.set), usuals: rows.some(r => !r.set && r.yard !== null) };
 }
 /* Letzter vollständig importierter Monat oder letzte vollständige Woche */
@@ -672,7 +778,7 @@ function places(tx) {
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6, 7, 8].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && Number.isInteger(o.v) && o.v >= 1 && o.v <= DATA_V && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
     o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
@@ -688,9 +794,10 @@ function checkState(o) {
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
   return { v: DATA_V, tx, trips, home, ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
-    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
-    cats: withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b })), o.v) };
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}) })), imports,
+    cats: cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v)) };
 }
+let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
 let afterSave = null;                                     // Abgleich, nur in der Web-App
 let S = emptyState(), demo = false, broken = false, error = '';
 let lastRaw = null;                                       // zuletzt gelesener oder geschriebener Stand, um Änderungen aus anderen Fenstern zu erkennen

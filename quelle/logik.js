@@ -469,6 +469,8 @@ function setBegin(s, m) {
   if (m && e && m < e.learn && (e.from < m || e.from === old)) e.from = m;
 }
 /* Posten, die nur vor dem Beginn fällig wären und deshalb nicht zählen */
+/* Erster Monat ab from, in dem ein Posten fällig ist, auch wenn der Betrag noch fehlt */
+const firstDue = (i, from) => { for (let m = from; m <= 12; m++) if (due({ ...i, a: 1 }, m)) return m; return 0; };
 const planSkipped = (s, y) => s.plans[y].items.filter(i => i.id !== 'pruefung' && yearSum(i) > 0 && !yearSum(i, planFrom(s, y)));
 const hasPlan = (s, y) => !!s.plans[y]?.items.some(i => i.a > 0);
 function planMonths(s, y) {
@@ -481,6 +483,17 @@ function planMonths(s, y) {
     tax = Math.max(0, tax + (x + 1 >= p.tax.m ? p.tax.a : 0) - paid);   // Steuerzahlungen brauchen zuerst die Rückstellung auf
     return { m: x + 1, ...sum, bal, tax, free: bal - tax };
   });
+}
+/* Geplante Ausgaben eines Jahres je Kategorie, mit den Posten dazu. open = Posten ohne Betrag. Monate vor dem Beginn der Planung zählen nicht. */
+function planSpend(s, y) {
+  const kind = new Map(s.cats.map(c => [c.id, c.k])), by = new Map(), from = planFrom(s, y), open = []; let out = 0;
+  for (const i of s.plans[y].items) {
+    if (kind.get(i.c) !== 'aus') continue;
+    const a = yearSum(i, from); if (!i.a && firstDue(i, from)) open.push(i); if (!a) continue;
+    const o = by.get(i.c) || { a: 0, items: [] }; o.a += a; o.items.push({ i, a }); by.set(i.c, o); out += a;
+  }
+  for (const o of by.values()) o.items.sort((p, q) => q.a - p.a);
+  return { out, open, months: Math.max(1, 13 - from), sum: c => by.get(c.id)?.a || 0, items: c => by.get(c.id)?.items || [] };
 }
 /* Geplanter Betrag je Kategorie für einen Monat, oder null, wenn es für das Jahr keinen Plan gibt */
 function planBudget(s, month) {

@@ -843,6 +843,28 @@ function spentSince(s, from) {
   return { from: late ? a : from + '-01', late, till, months, inn, out, inv, spent: c => by.get(c.id) || 0, est: c => est.get(c.id) || 0, tx: c => tx.get(c.id) || [], n: [...tx.values()].reduce((n, l) => n + l.length, 0) };
 }
 
+/* ---------- Startseite: was zu tun ist und was als Nächstes bezahlt werden muss ---------- */
+const STALE = 14;                                         // so viele Tage nach dem letzten Import erinnert die Startseite daran
+/* Höchstens drei Aufgaben: Sparrate des laufenden Monats, Buchungen ohne Kategorie, alter Import */
+function todos(s, x = s.exam && examStatus(s)) {
+  const out = [], till = dataTill(s), rate = !x ? 0 : x.phase === 'sparen' && x.total < x.target ? s.exam.rate : x.work ? x.keep : 0;
+  if (rate > 0 && x.paid < rate) out.push({ k: 'rate', a: rate - x.paid, part: x.paid > 0 });
+  const n = s.tx.filter(t => t.d >= SINCE + '-01' && partsOf(s, t).some(z => catOf(s, z).id === OPEN)).length;
+  if (n) out.push({ k: 'offen', n });
+  const last = s.imports.reduce((m, i) => i.at > m && i.at <= today() ? i.at : m, till), old = last ? dayGap(last, today()) : 0;
+  if (old >= STALE) out.push({ k: 'import', n: old });
+  return out;
+}
+/* Die nächsten Rechnungen, die nur ein- oder zweimal im Jahr kommen. Was diesen Monat schon gebucht ist, fällt weg. */
+function nextBills(s, max = 3, now = thisMonth()) {
+  const out = [], done = i => s.tx.some(t => t.d.startsWith(now) && catOf(s, t).id === i.c && Math.abs(-t.a - i.a) <= i.a * 0.1);
+  for (const [y, p] of Object.entries(s.plans)) for (const i of p.items) if (i.r >= 6 && s.cats.find(c => c.id === i.c)?.k === 'aus') for (let n = 1; n <= 12; n++) {
+    const m = y + '-' + String(n).padStart(2, '0'), a = due(i, n);
+    if (a > 0 && m >= now && !(m === now && done(i))) out.push({ i, y, m, a });
+  }
+  return out.sort((p, q) => p.m.localeCompare(q.m) || q.a - p.a).slice(0, max);
+}
+
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
   const str = x => typeof x === 'string', ok = o && Number.isInteger(o.v) && o.v >= 1 && o.v <= DATA_V && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&

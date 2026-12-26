@@ -12,24 +12,37 @@ function dataAge() {
 /* Breite Fenster: zwei Spalten, sonst untereinander */
 const split = (left, right) => WIDE.matches ? h('div', { class: 'columns' }, h('div', {}, left), h('div', {}, right)) : null;
 
-/* ---------- Start: nur das Sparziel, der Rückblick steht im «Verlauf». So wenig Text wie möglich, Erklärungen stehen in den Ansichten dahinter. ---------- */
+/* ---------- Start: Sparziel, was zu tun ist und die nächsten grossen Zahlungen. Der Rückblick steht im «Verlauf». So wenig Text wie möglich, Erklärungen stehen in den Ansichten dahinter. ---------- */
 function viewHome() {
   const e = S.exam, x = e && examStatus(S), goal = x && x.target > 0, age = dataAge(), learning = x && (x.phase === 'lernen' || x.phase === 'fertig');
   const head = goal ? { label: learning ? 'Noch vorhanden' : 'Gespart', number: chf(x.total), meter: x.total / x.target, sub: [['Ziel', chf(x.target)], !learning && ['Fehlt noch', chf(Math.max(0, x.target - x.total))], learning ? ['Prüfung', showMonth(nextExam(e))] : ['Lernbeginn', showMonth(e.learn)]] }
     : { number: 'Sparziel', word: true, sub: 'Noch nicht festgelegt' };
   const plan = goal ? homeGoal(e, x, learning) : h('section', { 'data-k': 'ziel' }, plainBtn('ziel-neu', 'Sparziel festlegen', () => go({ tab: 'pruefung', exam: e ? 'bedarf' : 'stand' }), 'btn main'));
-  return { key: 'start', ...head, foot: age?.text, body: plan };
+  const todo = homeTodos(x), bills = homeBills();
+  return { key: 'start', ...head, foot: age?.text, body: (bills && split([plan, todo], [bills])) || [plan, todo, bills] };
+}
+const twoLines = (name, text) => [h('span', { class: 'name' }, name), h('br'), h('span', { class: 'side' }, text)];
+const ago = n => n < 60 ? `${Math.floor(n / 7)} Wochen` : `${Math.floor(n / 30)} Monaten`;
+function homeTodos(x) {
+  const list = todos(S, x), row = { rate: t => goCard('todo-rate', 1, twoLines(`Sparrate für ${MONTHS[+thisMonth().slice(5) - 1]} überweisen`, (t.part ? 'noch ' : '') + chf(t.a)), { tab: 'pruefung', exam: 'stand', open: 'em-' + thisMonth() }),
+    offen: t => goCard('todo-offen', 1, h('span', { class: 'name' }, `${many(t.n, 'Buchung', 'Buchungen')} zuordnen`), { tab: 'buchungen', cat: OPEN, q: '', span: 'seit', since: SINCE }),
+    import: t => goCard('todo-import', 1, twoLines('Kontoauszug importieren', `Letzter Import vor ${ago(t.n)}`), () => $k('import').click()) };
+  return list.length > 0 && h('section', { 'data-k': 'todo' }, h('h2', {}, 'Zu erledigen'), h('div', { class: 'card group' }, list.map(t => row[t.k](t))));
+}
+function homeBills() {
+  const list = nextBills(S);
+  return list.length > 0 && h('section', { 'data-k': 'zahlungen' }, h('h2', {}, 'Nächste grosse Zahlungen'), h('div', { class: 'card group' }, list.map(({ i, y, m, a }) =>
+    goCard(`zahlung-${i.id}-${m}`, 2, [line(i.n || S.cats.find(c => c.id === i.c).n, chf(a)), h('span', { class: 'side' }, showMonth(m))], { tab: 'planung', year: y, part: 'posten', open: 'i-' + i.id }))));
 }
 function homeGoal(e, x, learning) {
-  const now = thisMonth(), to = { tab: 'pruefung', exam: 'stand' }, card = (title, warn, text) => goCard('ziel', 0, [h('span', { class: 'name' }, title), text && [h('br'), h('span', { class: warn ? 'warn' : 'side' }, text)]], to);
+  const to = { tab: 'pruefung', exam: 'stand' }, card = (title, warn, text) => goCard('ziel', 0, [h('span', { class: 'name' }, title), text && [h('br'), h('span', { class: warn ? 'warn' : 'side' }, text)]], to);
   return h('section', { class: 'list', 'data-k': 'ziel' },
     !e.flow && !learning && goCard('ablauf-neu', 0, [h('span', { class: 'name' }, 'Neuer Ablauf für Zürich'), h('br'), h('span', { class: 'side' }, 'Prüfen und übernehmen')], to),
     learning ? (x.phase === 'fertig' ? card('Lernzeit vorbei') : x.total >= x.soll ? card('Es reicht') : card('Es wird knapp', true, `${chf(x.soll - x.total)} zu wenig`))
       : x.total >= x.target ? card('Ziel erreicht')
       : !e.rate ? card('Sparrate festlegen', false, x.need === null ? null : `Nötig: ${chf(x.need)} pro Monat`)
       : x.short <= 0 ? card('Auf Kurs', false, `${chf(e.rate)} pro Monat`)
-      : card('Noch nicht auf Kurs', true, x.need === null ? `${chf(x.short)} zu wenig` : `Nötig: ${chf(x.need)} pro Monat`),
-    x.phase === 'sparen' && e.rate > 0 && x.total < x.target && goCard('ziel-monat', 1, [line(MONTHS[+now.slice(5) - 1], `${money(Math.round(x.paid / 100) * 100).slice(0, -3)} von ${chf(e.rate)}`), bar(x.paid / e.rate, false, 'Anteil der Sparrate')], to));
+      : card('Noch nicht auf Kurs', true, x.need === null ? `${chf(x.short)} zu wenig` : `Nötig: ${chf(x.need)} pro Monat`));
 }
 /* Kurzes Urteil über einen Zeitraum */
 const verdict = r => { const [up, down, even] = !r.usuals ? ['über dem Budget', 'unter dem Budget', 'Wie budgetiert'] : !r.budgets ? ['mehr als üblich', 'weniger als üblich', 'Wie üblich'] : ['über deinem Rahmen', 'unter deinem Rahmen', 'In deinem Rahmen'];

@@ -235,6 +235,12 @@ option { background: var(--card); color: var(--text); }
 .fold .inner .group .inner { padding-top: 0; }
 .split { display: flex; justify-content: space-between; gap: 12px; }
 
+/* Aufteilung in Prozent */
+.mix { display: flex; align-items: center; gap: 8px; }
+.mix .pick { flex: 1; min-width: 0; }
+.percent { flex: none; display: flex; align-items: center; gap: 6px; }
+.percent input { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+
 /* Verlauf als Säulen */
 .legend { display: flex; gap: 20px; font-size: 14px; color: var(--side); }
 .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 3px; background: var(--accent); vertical-align: -1px; }
@@ -306,7 +312,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 11;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten
+const DATA_V = 12;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -649,12 +655,41 @@ function catOf(s, t) {
   const r = ruleOf(s, t, get);
   return (r && get(r.c)) || (isPrivate(t) && get('privat')) || (t.a > 0 && get('ein')) || get(OPEN);
 }
+/* ---------- Aufteilung auf mehrere Kategorien ----------
+   Eine Regel mit s = [[Kategorie, Prozent], ...] teilt jede passende Buchung auf, auch Rückzahlungen. c ist die Kategorie mit dem grössten Anteil. Eine von Hand gewählte Kategorie geht vor.
+   Die Buchungen selbst bleiben ganz. Gerechnet wird mit booked(s): Dort stehen statt einer aufgeteilten Buchung ihre Teile, je mit eigener Kategorie und Verweis (of) auf das Original. */
+const mainShare = l => l.reduce((a, b) => b[1] > a[1] ? b : a)[0];
+/* Fehlt eine Kategorie, geht ihr Anteil an «Privat & TWINT». Bleibt nur eine übrig, ist es eine gewöhnliche Regel. */
+function cleanRule(cats, r) {
+  if (!r.s) return r;
+  const spare = (ownCat(cats, 'privat') || cats.find(c => c.id === OPEN)).id, by = new Map();
+  for (const [c, n] of r.s) { const id = cats.some(z => z.id === c && z.k === 'aus') ? c : spare; by.set(id, (by.get(id) || 0) + n); }
+  const l = [...by]; return { w: r.w, c: mainShare(l), ...(r.ki ? { ki: true } : {}), ...(l.length > 1 ? { s: l } : {}) };
+}
+const readShares = l => Array.isArray(l) && l.length > 1 && l.every(x => Array.isArray(x) && typeof x[0] === 'string' && Number.isInteger(x[1]) && x[1] > 0) && l.reduce((n, x) => n + x[1], 0) === 100 ? l.map(([c, n]) => [c, n]) : null;
+function sharesOf(s, t) {
+  if (!s.rules.some(r => r.s)) return null;
+  const get = catGet(s); return t.c && get(t.c) ? null : ruleOf(s, t, get)?.s || null;
+}
+/* Auf den Rappen genau: Die Teile ergeben zusammen immer den ganzen Betrag, eine Rückzahlung hebt eine gleich hohe Zahlung in jeder Kategorie auf. */
+function splitAmount(a, l) {
+  const all = Math.abs(a), to = n => Math.round(all * n / 100); let run = 0;
+  return l.map(([c, n]) => { const from = to(run); run += n; return [c, Math.sign(a) * (to(run) - from)]; });
+}
+const partMemo = new WeakMap();                           // gleiche Teile bei jedem Aufruf, weil Reisen und Rückblick sich Buchungen merken
+function partsOf(s, t) {
+  const l = sharesOf(s, t); if (!l) return [t];
+  const key = JSON.stringify(l), old = partMemo.get(t); if (old?.key === key) return old.parts;
+  const parts = splitAmount(t.a, l).filter(x => x[1]).map(([c, a]) => ({ id: t.id, d: t.d, t: t.t, a, c, i: t.i, of: t }));
+  partMemo.set(t, { key, parts }); return parts;
+}
+const booked = s => s.rules.some(r => r.s) ? s.tx.flatMap(t => partsOf(s, t)) : s.tx;
 const byClaude = (s, t) => { if (!s.rules.some(r => r.ki)) return false; const get = catGet(s); return !(t.c && get(t.c)) && !!ruleOf(s, t, get)?.ki; };
 /* inn, out, inv und rest folgen genau den Buchungen. by enthält zusätzlich, was die Reisen zwischen den Kategorien verschieben:
    est = geschätzter Alltag je Kategorie, minus = so viel weniger zählt bei «Reisen», shift = Unterschied zu out, wenn eine Reise in einem anderen Monat bezahlt wurde */
 function sums(s, month, trips = tripInfo(s)) {
   const by = new Map(s.cats.map(c => [c.id, 0])); let inn = 0, out = 0, inv = 0, open = 0, n = 0;
-  for (const t of s.tx) if (t.d.startsWith(month)) {
+  for (const t of booked(s)) if (t.d.startsWith(month)) {
     const c = catOf(s, t); n++;
     by.set(c.id, by.get(c.id) + t.a);
     if (c.k === 'ein') inn += t.a; else if (c.k === 'aus') out -= t.a; else if (c.k === 'anlage') inv -= t.a;
@@ -939,7 +974,7 @@ function tripInfo(s, tag = new Map()) {
   for (const x of list) for (let d = x.t.from; d <= x.t.to; d = addDays(d, 1)) if (!dayOf.has(d)) { dayOf.set(d, x); x.days.push(d); }
   /* Tage zuhause: nur aus Monaten, die importiert sind */
   const spent = new Map(), months = new Set(); let first = '9999';
-  for (const t of s.tx) {
+  for (const t of booked(s)) {
     const c = kind(t); if (t.d < first) first = t.d; months.add(t.d.slice(0, 7));
     if (home.includes(c)) { if (!spent.has(t.d)) spent.set(t.d, new Map()); const m = spent.get(t.d); m.set(c.id, (m.get(c.id) || 0) - t.a); }
     if (c !== cat) continue;
@@ -992,10 +1027,10 @@ const spanOf = (scope, key) => scope === 'woche' ? [key, addDays(key, 6)] : [key
 const shiftSpan = (scope, key, n) => scope === 'woche' ? addDays(key, 7 * n) : shiftMonth(key, n);
 /* tag merkt sich Kategorien und Reisen über mehrere Aufrufe während desselben Zeichnens. Sobald Reisen erfasst sind, stehen sie getrennt vom Alltag. */
 function review(s, scope, key, tag = new Map()) {
-  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = firstDay(s), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); }, trips = tripInfo(s, tag), travel = travelCat(s);
+  const week = scope === 'woche', [a, b] = spanOf(scope, key), till = dataTill(s), first = firstDay(s), kind = t => { if (!tag.has(t)) tag.set(t, catOf(s, t)); return tag.get(t); }, trips = tripInfo(s, tag), travel = travelCat(s), list = booked(s);
   /* Am Ende eines Zeitraums gibt es oft ein paar Tage keine Buchung, er gilt trotzdem als vollständig */
   const done = today() > b && till >= addDays(b, week ? -2 : -3);
-  const part = ([x, y]) => { const by = new Map(), est = new Map(); let n = 0, fixed = 0, away = 0, loose = 0; for (const t of s.tx) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (c === travel && !trips?.owner.has(t)) loose -= t.a; if (c === travel && trips) away -= t.a; else if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; }
+  const part = ([x, y]) => { const by = new Map(), est = new Map(); let n = 0, fixed = 0, away = 0, loose = 0; for (const t of list) if (t.d >= x && t.d <= y && t.d <= till) { const c = kind(t); n++; if (c === travel && !trips?.owner.has(t)) loose -= t.a; if (c === travel && trips) away -= t.a; else if (isDaily(c)) by.set(c.id, [...(by.get(c.id) || []), t]); else if (c.k === 'aus' && c.id !== OPEN) fixed -= t.a; }
     for (const m of trips?.moves || []) if (m.d >= x && m.d <= y && m.d <= till) { if (m.c === trips.cat.id) away -= m.a; else { n++; est.set(m.c, (est.get(m.c) || 0) - m.a); } }
     return { by, est, n, fixed, away, loose }; };
   const now = part([a, b]), sum = l => (l || []).reduce((n, t) => n - t.a, 0), all = (p, l) => l.reduce((n, c) => n + sum(p.by.get(c.id)) + (p.est.get(c.id) || 0), 0), prior = [], fixed = [], [ra, rb] = refDays(s);
@@ -1042,6 +1077,23 @@ function places(tx) {
   return [...by.values()].sort((p, q) => q.sum - p.sum);
 }
 
+/* ---------- Übersicht seit einem Monat: wofür das Geld gebraucht wurde ----------
+   Zusammengezählt aus den einzelnen Monaten, damit dieselben Zahlen wie im Rückblick herauskommen, auch mit Reisen. */
+const SINCE = '2026-07';
+function spentSince(s, from) {
+  const trips = tripInfo(s), till = dataTill(s), first = firstDay(s), by = new Map(), est = new Map(), tx = new Map(); let inn = 0, out = 0, inv = 0;
+  for (let m = from; m <= till.slice(0, 7); m = shiftMonth(m, 1)) {
+    const x = sums(s, m, trips); inn += x.inn; out += x.out + x.shift; inv += x.inv;
+    for (const [c, a] of x.by) by.set(c, (by.get(c) || 0) - a);
+    for (const [c, a] of x.est) est.set(c, (est.get(c) || 0) + a);
+  }
+  const a = first > from + '-01' ? first : from + '-01', late = first > addDays(from + '-01', 4);
+  for (const t of booked(s)) if (t.d >= from + '-01' && t.d.slice(0, 7) <= till.slice(0, 7)) { const c = catOf(s, t).id; tx.set(c, [...tx.get(c) || [], t]); }
+  /* Dauer in Monaten: angebrochene Monate nach Tagen, damit der Durchschnitt stimmt */
+  let months = 0; for (let m = a.slice(0, 7); m <= till.slice(0, 7); m = shiftMonth(m, 1)) { const [x, y] = spanOf('monat', m), lo = late && x < a ? a : x, hi = y > till ? till : y; months += (dayGap(lo, hi) + 1) / (dayGap(x, y) + 1); }
+  return { from: late ? a : from + '-01', late, till, months, inn, out, inv, spent: c => by.get(c.id) || 0, est: c => est.get(c.id) || 0, tx: c => tx.get(c.id) || [], n: [...tx.values()].reduce((n, l) => n + l.length, 0) };
+}
+
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
   const str = x => typeof x === 'string', ok = o && Number.isInteger(o.v) && o.v >= 1 && o.v <= DATA_V && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
@@ -1059,9 +1111,9 @@ function checkState(o) {
   const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
+  const cats = cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v));
   return { v: DATA_V, tx, trips, home, ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
-    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}) })), imports,
-    cats: cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v)) };
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => { const l = readShares(r.s); return cleanRule(cats, { w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}), ...(l ? { s: l } : {}) }); }), imports, cats };
 }
 let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
 let afterSave = null;                                     // Abgleich, nur in der Web-App
@@ -1234,22 +1286,44 @@ function people(s) {
     if (!isPrivate(t) && !p.named) continue;
     const low = t.t.toLowerCase(); if (knownWords(low).some(x => x.c !== 'lohn' || t.a > 0)) continue;
     const o = by.get(p.k) || { k: p.k, n: p.n, rules: new Set(), tx: [], cats: new Set(), sum: 0, gross: 0 };
-    o.rules.add(p.w.toLowerCase()); o.tx.push(t); o.cats.add(catOf(s, t).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(p.k, o);
+    o.rules.add(p.w.toLowerCase()); o.tx.push(t); for (const z of partsOf(s, t)) o.cats.add(catOf(s, z).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(p.k, o);
   }
   return [...by.values()].sort((a, b) => b.gross - a.gross || a.k.localeCompare(b.k));
 }
 /* Gilt für alle Buchungen der Person, auch künftige. Zurück auf «Privat & TWINT» heisst: keine Regel mehr. */
-function setPerson(s, o, c) {
+function setPerson(s, o, c, l) {
   s.rules = s.rules.filter(r => !o.rules.has(r.w));
-  if (c !== ownCat(s.cats, 'privat')?.id) for (const w of o.rules) s.rules.push({ w, c });
+  if (l || c !== ownCat(s.cats, 'privat')?.id) for (const w of o.rules) s.rules.push(l ? cleanRule(s.cats, { w, c: '', s: l }) : { w, c });
 }
+const personShares = (s, o) => s.rules.find(r => r.s && o.rules.has(r.w))?.s;
+const shareText = l => [...l].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${n} % ${catName(c)}`).join(', ');
+/* Aufteilung in Prozent. ui.mix = { k: Person, l: [[Kategorie, Prozent], ...] } ist der Entwurf bis zum Speichern. Bei zwei Kategorien ergibt sich die zweite Zahl von selbst. */
+const mixCats = () => catGroups(['aus'], c => c.id !== OPEN).map(g => ({ n: g.n, list: g.list.map(([c]) => [c.id, c.top && g.list.length > 1 ? c.n + ' allgemein' : c.n]) }));
+function mixForm(o) {
+  const { l } = ui.mix, k = 'mx-' + o.k, sum = l.reduce((n, x) => n + x[1], 0), old = personShares(S, o), free = () => mixCats().flatMap(g => g.list).find(([c]) => !l.some(x => x[0] === c))?.[0];
+  const change = f => { f(); ui.err = null; settle({}); };
+  return h('div', { class: 'levels', 'data-k': k }, h('h3', {}, 'Aufteilung'),
+    l.map((x, i) => h('div', { class: 'mix', 'data-k': `${k}-${i}` },
+      h('span', { class: 'pick' }, h('select', { 'aria-label': `Kategorie ${i + 1}`, 'data-k': `${k}-c${i}`, value: x[0], onchange: e => { const v = e.target.value; change(() => { x[0] = v; }); } }, mixCats().map(g => g.list.length > 1 ? h('optgroup', { label: g.n }, g.list.map(([id, n]) => h('option', { value: id }, n))) : h('option', { value: g.list[0][0] }, g.list[0][1]))), icon('down')),
+      h('label', { class: 'percent' }, h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 3, 'aria-label': `Prozent ${i + 1}`, 'data-k': `${k}-p${i}`, value: x[1] ? String(x[1]) : '', oninput: e => { const v = Math.min(100, +e.target.value.replace(/\D/g, '') || 0); change(() => { x[1] = v; if (l.length === 2) l[1 - i][1] = 100 - v; }); } }), h('span', {}, '%')),
+      l.length > 2 && h('button', { type: 'button', class: 'round', 'aria-label': `Kategorie ${i + 1} entfernen`, 'data-k': `${k}-x${i}`, onclick: () => change(() => { l.splice(i, 1); if (l.length === 2) l[1][1] = Math.max(0, 100 - l[0][1]); }) }, icon('close')))),
+    sum !== 100 && h('p', { class: 'warn', 'data-k': k + '-rest' }, sum < 100 ? `Noch ${100 - sum} % verteilen` : `${sum - 100} % zu viel`),
+    l.length < 6 && plainBtn(k + '-mehr', 'Weitere Kategorie', () => change(() => { l.push([free(), Math.max(0, 100 - sum)]); }), 'link'),
+    h('div', { class: 'row' }, plainBtn(k + '-ok', 'Speichern', () => commit(k + '-ok', () => {
+      if (sum !== 100) throw new Fail(k + '-ok', 'Zusammen müssen es 100 % sein');
+      if (l.some(x => !x[1])) throw new Fail(k + '-ok', 'Jede Kategorie braucht mindestens 1 %');
+      if (new Set(l.map(x => x[0])).size < l.length) throw new Fail(k + '-ok', 'Eine Kategorie steht doppelt');
+      setPerson(S, o, '', l); ui.mix = null; ui.shut = ui.open; ui.open = ''; return { k: 'personen', text: `«${o.n}»: ${shareText(personShares(S, o))}` };
+    }), 'btn main'), plainBtn(k + '-nein', 'Abbrechen', () => settle({ mix: null })), old && plainBtn(k + '-weg', 'Nicht mehr aufteilen', () => commit(k + '-ok', () => { const c = mainShare(old); setPerson(S, o, c); ui.mix = null; return { k: 'personen', text: `«${o.n}» gehört zu «${catName(c)}»` }; }), 'link'), status(k + '-ok')));
+}
+const startMix = (o, c) => { const l = personShares(S, o), all = mixCats().flatMap(g => g.list).map(x => x[0]), a = all.includes(c) ? c : all.find(x => x === 'lebensmittel') || all[0], b = all.find(x => x !== a && x === 'freizeit') || all.find(x => x !== a); settle({ mix: { k: o.k, l: l ? l.map(x => [...x]) : [[a, 50], [b, 50]] } }); };
 let peopleMax = 20;
 function peopleCard() {
   const all = people(S); if (!all.length) return null;
   return h('section', { 'data-k': 'personen' }, h('h2', {}, 'Personen'), h('p', { class: 'side' }, 'Ordne eine Person einmal zu, dann gilt es für alle ihre Buchungen. Alle Monate.'), h('div', {}, status('personen')),
-    h('div', { class: 'list' }, all.slice(0, peopleMax).map((o, i) => { const cats = [...o.cats];
-      return fold('pe-' + o.k, i, [line(o.n, exact(o.sum, true)), h('span', { class: 'side' }, `${many(o.tx.length, 'Buchung', 'Buchungen')} · ${cats.length > 1 ? 'Verschiedene Kategorien' : catName(cats[0])}`)], () => [
-        catPick('pc-' + o.k, cats.length > 1 ? '' : cats[0], ['aus', 'ein', 'anlage', 'neutral'], v => commit('pc-' + o.k, () => { setPerson(S, o, v); ui.shut = ui.open; ui.open = ''; return { k: 'personen', text: `«${o.n}» gehört zu «${catName(v)}»` }; })), h('div', {}, status('pc-' + o.k)),
+    h('div', { class: 'list' }, all.slice(0, peopleMax).map((o, i) => { const cats = [...o.cats], l = personShares(S, o), one = !l && cats.length === 1 ? cats[0] : '';
+      return fold('pe-' + o.k, i, [line(o.n, exact(o.sum, true)), h('span', { class: 'side' }, `${many(o.tx.length, 'Buchung', 'Buchungen')} · ${l ? shareText(l) : cats.length > 1 ? 'Verschiedene Kategorien' : catName(cats[0])}`)], () => [
+        ui.mix?.k === o.k ? mixForm(o) : [catPick('pc-' + o.k, one, ['aus', 'ein', 'anlage', 'neutral'], v => commit('pc-' + o.k, () => { setPerson(S, o, v); ui.shut = ui.open; ui.open = ''; return { k: 'personen', text: `«${o.n}» gehört zu «${catName(v)}»` }; })), h('div', {}, status('pc-' + o.k)), h('div', { class: 'row' }, plainBtn('px-' + o.k, l ? 'Aufteilung ändern' : 'Auf mehrere aufteilen', () => startMix(o, one)))],
         pairs([...o.tx].sort((x, y) => y.d.localeCompare(x.d)).slice(0, 12).map(t => [showDate(t.d), exact(t.a, true)])),
         o.rules.size === 1 && h('div', { class: 'row' }, plainBtn('pb-' + o.k, 'Buchungen ansehen', () => go({ tab: 'buchungen', cat: '', q: [...o.rules][0], span: 'alle' })))]); })),
     all.length > peopleMax && h('div', { class: 'row' }, plainBtn('pe-mehr', 'Mehr Personen', () => { peopleMax += 40; settle({}); })));
@@ -1461,10 +1535,11 @@ const verdict = r => { const [up, down, even] = !r.usuals ? ['über dem Budget',
   return !r.comparable ? 'Noch kein Vergleich möglich' : r.diff >= r.min ? `${chf(r.diff)} ${up}` : -r.diff >= r.min ? `${chf(-r.diff)} ${down}` : even; };
 const toReview = (r, open = '') => ({ tab: 'monat', scope: r.scope, [r.scope === 'woche' ? 'week' : 'month']: r.key, open });
 function homeReview(month, week, x, learning) {
-  if (!month && !week) return h('section', { class: 'list', 'data-k': 'zurueck' }, goCard('zum-monat', 2, h('span', { class: 'name' }, 'Laufender Monat'), { tab: 'monat', scope: 'monat' }));
+  const total = goCard('seit', 1, line('Seit ' + showMonth(SINCE), chf(spentSince(S, SINCE).out)), { tab: 'monat', scope: 'seit', since: SINCE });
+  if (!month && !week) return h('section', { class: 'list', 'data-k': 'zurueck' }, total, goCard('zum-monat', 2, h('span', { class: 'name' }, 'Laufender Monat'), { tab: 'monat', scope: 'monat' }));
   const r = month?.comparable ? month : week?.comparable ? week : null, top = r ? r.worse.slice(0, 3) : [], sum = top.reduce((n, z) => n + z.diff, 0);
   const entry = (z, i, title) => goCard('rb-' + z.scope, i, [line(title, chf(z.spent)), z.frame > 0 && bar(z.spent / z.frame, z.diff >= z.min, 'Anteil des Rahmens'), z.comparable && h('span', { class: z.diff >= z.min ? 'warn' : 'side' }, verdict(z))], toReview(z));
-  return [h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('div', { class: 'list' }, month && entry(month, 2, showMonth(month.key)), week && entry(week, 3, weekName(week.key, true)))),
+  return [h('section', { 'data-k': 'zurueck' }, h('h2', {}, 'Rückblick'), h('div', { class: 'list' }, month && entry(month, 2, showMonth(month.key)), week && entry(week, 3, weekName(week.key, true)), total)),
     top.length > 0 && h('section', { 'data-k': 'besser' }, h('h2', {}, 'Hier kannst du sparen'), h('div', { class: 'list' }, top.map((z, i) => goCard('sp-' + z.c.id, 4 + i, [line(z.name, h('span', { class: 'warn' }, '+' + chf(z.diff))), h('span', { class: 'side' }, why(z) || compared(z, r))], toReview(r, 'r-' + z.c.id)))),
       r.scope === 'monat' && x && x.target > 0 && !learning && x.total < x.target && h('p', { class: 'side', style: 'margin-top:14px', 'data-k': 'wirkung' }, effect(sum, x)))];
 }
@@ -1479,10 +1554,27 @@ function why(z) {
 }
 const compared = (z, r) => z.yard === null ? 'Noch kein Vergleich' : z.set ? `${r.scope === 'woche' ? 'Wochenbudget' : 'Budget'} ${chf(z.yard)}` : `üblich ${chf(z.yard)}`;
 
+/* ---------- Seit Juli 2026: wofür das Geld gebraucht wurde ---------- */
+const sinceShort = () => 'Seit ' + (m => m.length > 4 ? m.slice(0, 3) + '.' : m)(MONTHS[+ui.since.slice(5) - 1]);
+const SCOPES = () => [['woche', 'Woche'], ['monat', 'Monat'], ['seit', sinceShort()]];
+function viewSince() {
+  const x = spentSince(S, ui.since), per = a => chf(Math.round(a / Math.max(1, x.months))), sum = (l, f) => l.reduce((n, [c]) => n + f(c), 0), first = [ui.since, SINCE, firstDay(S).slice(0, 7)].sort()[0], last = [ui.since, x.till.slice(0, 7)].sort().at(-1);
+  const groups = catGroups(['aus'], c => Math.abs(x.spent(c)) >= 50 || x.tx(c).length > 0).map(g => { const up = g.list.length === 1 && parentOf(S, g.list[0][0]); return up ? { ...g, id: 'g:' + up.id, n: up.n, sub: true } : { ...g, sub: g.list.length > 1 }; }).map(g => ({ ...g, a: sum(g.list, x.spent), est: sum(g.list, x.est) })).sort((p, q) => q.a - p.a), max = Math.max(1, ...groups.map(g => g.a));
+  const part = a => x.out > 0 && a > 0 ? `${Math.round(a / x.out * 100) || 'unter 1'} %, ` : '', head = (n, a) => [line(n, chf(a)), bar(a / max, false, 'Anteil im Vergleich zur grössten Kategorie'), h('span', { class: 'side' }, `${part(a)}${per(a)} pro Monat`)];
+  const detail = (key, tx, est) => [pairs([...places(tx).slice(0, 8).map(p => [p.n + (p.count > 1 ? `, ${p.count} Mal` : ''), exact(p.sum)]), est > 0 && ['Geschätzt, auf Reisen', exact(est)]]), tx.length > 0 && plainBtn('se-alle-' + key, key === OPEN ? 'Buchungen zuordnen' : 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: key, q: '', span: 'seit' }), 'link')];
+  const all = Array.from({ length: gapOf(first, last) + 1 }, (_, i) => shiftMonth(first, i)).map(m => [m, showMonth(m)]);
+  return { key: 'seit', top: segments('scope', ui.scope, SCOPES(), v => go({ scope: v })), foot: dataAge()?.text, label: `Ausgegeben seit ${showMonth(ui.since)}`, number: chf(x.out), sub: [['Pro Monat', per(x.out)], ['Einnahmen', chf(x.inn)], x.inv > 0 && ['Zurückgelegt', chf(x.inv)]],
+    body: [h('section', { 'data-k': 'wofuer' }, h('h2', {}, 'Wofür'), x.late && x.n > 0 && h('p', { class: 'side' }, `Importiert erst ab ${shortDay(x.from, true)}.`), !groups.length && h('p', {}, 'In dieser Zeit gibt es keine Ausgaben.'),
+      h('div', { class: 'list' }, groups.map((g, i) => fold('se-' + g.id, i, head(g.n || catName(g.id), g.a), () => !g.sub ? detail(g.id, x.tx(g.list[0][0]), g.est) : [
+        h('div', { class: 'card group' }, [...g.list].sort((p, q) => x.spent(q[0]) - x.spent(p[0])).map(([c, n]) => fold('sk-' + c.id, 0, head(n, x.spent(c)), () => detail(c.id, x.tx(c), x.est(c)), true))),
+        plainBtn('se-alle-' + g.id, 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: g.id, q: '', span: 'seit' }), 'link')])))),
+      h('section', { 'data-k': 'seit-wahl' }, h('label', { class: 'field' }, h('span', {}, 'Zeitraum beginnt im'), h('span', { class: 'pick' }, h('select', { 'data-k': 'seit-ab', value: ui.since, onchange: e => settle({ since: e.target.value }) }, all.map(([m, n]) => h('option', { value: m, 'data-k': 'o' + m }, n))), icon('down'))))] };
+}
 /* ---------- Rückblick auf einen Monat oder eine Woche ---------- */
 function viewReview() {
+  if (ui.scope === 'seit') return viewSince();
   const week = ui.scope === 'woche', r = review(S, ui.scope, week ? ui.week : ui.month), age = dataAge();
-  const base = { top: segments('scope', ui.scope, [['woche', 'Woche'], ['monat', 'Monat']], v => go({ scope: v })), foot: age?.text };
+  const base = { top: segments('scope', ui.scope, SCOPES(), v => go({ scope: v })), foot: age?.text };
   if (week) return { key: 'woche', ...base, period: [weekName(ui.week, true), n => settle({ week: addDays(ui.week, 7 * n), sure: '', open: '' })], label: 'Im Alltag ausgegeben', number: chf(r.spent), sub: [r.comparable && [!r.usuals ? 'Wochenbudget' : !r.budgets ? 'Üblich' : 'Rahmen', chf(r.frame)], r.fixed > 0 && ['Fixkosten', chf(r.fixed)], r.away > 0 && ['Reisen', chf(r.away)]],
     body: split([reviewParts(r)], [weekRest(r)]) || [reviewParts(r), weekRest(r)] };
   const { x, open, budget, rest } = monthParts(), exam = examMonthCard();
@@ -1575,7 +1667,7 @@ function tripBody(x, info) {
 /* Zur Wahl stehen Buchungen aus «Reisen» vom Jahr davor bis zwei Monate danach, die nicht zu einer anderen Reise gehören */
 function tripTx({ t }, info) {
   const lo = addDays(t.from, -365), hi = addDays(t.to, 60), own = z => info.owner.get(z) === t, k = 'ut-' + t.id;
-  const all = S.tx.filter(z => own(z) || (z.d >= lo && z.d <= hi && !info.owner.has(z) && catOf(S, z) === info.cat)).sort((p, q) => q.d.localeCompare(p.d));
+  const all = booked(S).filter(z => own(z) || (z.d >= lo && z.d <= hi && !info.owner.has(z) && catOf(S, z) === info.cat)).sort((p, q) => q.d.localeCompare(p.d));
   let spare = ui.allTx === t.id ? Infinity : 5; const show = all.filter(z => own(z) || spare-- > 0);
   return h('div', { class: 'picks', 'data-k': k }, h('h3', {}, 'Gehört dazu'), !all.length && h('p', { class: 'side' }, 'Noch keine Buchung in der Kategorie «Reisen».'),
     show.map(z => toggle(`${k}-${z.id}`, [guessWord(z.t) || z.t.slice(0, 40) || 'Ohne Text', h('br'), h('span', { class: 'side' }, `${exact(-z.a)}, ${shortDay(z.d, true)}`)], own(z), v => commit(k + '-st', () => { t.tx[z.id] = v; }))),
@@ -1634,7 +1726,7 @@ function morph(a, b) {
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['monat', 'Rückblick'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['verlauf', 'Verlauf'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
 let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
-  pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, skip: [], newKind: 'aus', newTop: '' };
+  pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
 const $k = k => [...document.querySelectorAll('[data-k]')].find(e => e.dataset.k === k);
@@ -1659,7 +1751,7 @@ if (TOUCH && document.documentElement.classList.contains('app')) { fitBottom(); 
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;
-  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, skip: [], opening: true }, o);
+  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
   render(); window.scrollTo(0, 0); $k('page').scrollTop = 0;
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
@@ -1934,7 +2026,7 @@ function monthParts() {
     return fold((general ? 'ma-' : 'm-') + c.id, i, [line(general ? 'Allgemein' : c.n, chf(s)), b > 0 && bar(s / b, s > b, `${c.n}: ${Math.round(s / b * 100)} Prozent des Budgets`), budgetLine(s, b, 'Budget'), guess(est, b)], () => [
       pairs([less !== 0 && ['Gebucht', exact(s + less)], less !== 0 && ['Alltag und Restguthaben', exact(-less)], ['Ausgegeben', exact(s)], est > 0 && ['Davon geschätzt, auf Reisen', exact(est)], b > 0 && ['Budget', exact(b)], b > 0 && [s > b ? 'Über Budget' : 'Noch frei', exact(Math.abs(b - s)), s > b ? 'warn' : '']]),
       c.id !== OPEN && !general && !pb && amountField('b-' + c.id, 'Budget pro Monat', c.b, n => { c.b = n; }),
-      latest(c.id, S.tx.filter(t => t.d.startsWith(ui.month) && catOf(S, t) === c).sort((p, q) => p.a - q.a))], inner);
+      latest(c.id, booked(S).filter(t => t.d.startsWith(ui.month) && catOf(S, t) === c).sort((p, q) => p.a - q.a))], inner);
   };
   const group = ({ c, kids, s, b }, i) => {
     const over = kids.filter(tooMuch), est = [c, ...kids].reduce((n, z) => n + (x.est.get(z.id) || 0), 0), sum = lim.kids(c), direct = spent(c) || (pb && budget(c));
@@ -1959,13 +2051,15 @@ function monthParts() {
 /* ---------- Buchungen ---------- */
 const SORTS = [['neu', 'Neueste zuerst'], ['alt', 'Älteste zuerst'], ['gross', 'Grösster Betrag']];
 function viewTx() {
-  const q = ui.q.trim().toLowerCase(), pre = ui.span === 'monat' ? ui.month : ui.span === 'jahr' ? ui.month.slice(0, 4) : '';
-  const list = S.tx.filter(t => t.d.startsWith(pre) && (!q || t.t.toLowerCase().includes(q) || money(t.a).includes(q)) && (!ui.cat || inCat(ui.cat, catOf(S, t)) || ui.ask?.id === t.id))
-    .sort((a, b) => ui.sort === 'gross' ? Math.abs(b.a) - Math.abs(a.a) : (ui.sort === 'alt' ? 1 : -1) * a.d.localeCompare(b.d));
-  const seen = new Set(S.tx.filter(t => t.d.startsWith(pre)).map(t => catOf(S, t).id)), used = catGroups(['aus', 'ein', 'anlage', 'neutral'], c => c.id === ui.cat || seen.has(c.id)), now = ui.cat ? used.find(g => g.id === ui.cat) || used.find(g => g.list.some(([c]) => inCat(ui.cat, c))) : null, filter = v => settle({ cat: v, ask: null, limit: 100 });
-  return { key: 'tx-' + ui.span, period: ui.span === 'alle' ? null : [ui.span === 'monat' ? showMonth(ui.month) : ui.month.slice(0, 4), n => settle({ month: shiftMonth(ui.month, ui.span === 'monat' ? n : n * 12), ask: null, limit: 100 })],
-    label: ui.cat ? `Summe ${catName(ui.cat)}` : 'Summe', number: chf(list.reduce((n, t) => n + t.a, 0)), sub: many(list.length, 'Buchung', 'Buchungen'),
-    top: segments('span', ui.span, [['monat', 'Monat'], ['jahr', 'Jahr'], ['alle', 'Alle']], v => go({ span: v })),
+  const q = ui.q.trim().toLowerCase(), pre = ui.span === 'monat' ? ui.month : ui.span === 'jahr' ? ui.month.slice(0, 4) : '', when = t => ui.span === 'seit' ? t.d >= ui.since : t.d.startsWith(pre);
+  /* Von einer aufgeteilten Buchung zählt nur, was zur gewählten Kategorie gehört */
+  const mine = t => ui.cat ? partsOf(S, t).filter(z => inCat(ui.cat, catOf(S, z))) : [t], worth = t => { const l = mine(t); return l.length ? l.reduce((n, z) => n + z.a, 0) : t.a; };
+  const list = S.tx.filter(t => when(t) && (!q || t.t.toLowerCase().includes(q) || money(t.a).includes(q)) && (mine(t).length || ui.ask?.id === t.id))
+    .sort((a, b) => ui.sort === 'gross' ? Math.abs(worth(b)) - Math.abs(worth(a)) : (ui.sort === 'alt' ? 1 : -1) * a.d.localeCompare(b.d));
+  const seen = new Set(booked(S).filter(when).map(t => catOf(S, t).id)), used = catGroups(['aus', 'ein', 'anlage', 'neutral'], c => c.id === ui.cat || seen.has(c.id)), now = ui.cat ? used.find(g => g.id === ui.cat) || used.find(g => g.list.some(([c]) => inCat(ui.cat, c))) : null, filter = v => settle({ cat: v, ask: null, limit: 100 });
+  return { key: 'tx-' + ui.span, period: ['alle', 'seit'].includes(ui.span) ? null : [ui.span === 'monat' ? showMonth(ui.month) : ui.month.slice(0, 4), n => settle({ month: shiftMonth(ui.month, ui.span === 'monat' ? n : n * 12), ask: null, limit: 100 })],
+    label: ui.cat ? `Summe ${catName(ui.cat)}` : 'Summe', number: chf(list.reduce((n, t) => n + worth(t), 0)), sub: many(list.length, 'Buchung', 'Buchungen'),
+    top: segments('span', ui.span, [['monat', 'Monat'], ['jahr', 'Jahr'], ['seit', sinceShort()], ['alle', 'Alle']], v => go({ span: v })),
     body: [h('section', {}, h('div', { class: 'row', style: 'flex-wrap:nowrap;margin-top:0' }, h('input', { type: 'search', placeholder: 'Suchen', 'aria-label': 'Buchungen durchsuchen', 'data-k': 'q', value: ui.q, oninput: e => settle({ q: e.target.value, limit: 100 }) }),
       h('div', { class: 'pop' }, h('button', { type: 'button', class: 'btn', 'aria-label': 'Sortierung', 'aria-expanded': String(ui.pop === 'sort'), 'data-k': 'sort', style: 'padding:9px 12px;display:grid', onclick: () => settle({ pop: ui.pop ? '' : 'sort' }) }, icon('sort')),
         h('div', { class: ui.pop === 'sort' ? 'open' : '', inert: ui.pop !== 'sort' }, SORTS.map(([id, n]) => h('button', { type: 'button', 'data-k': 'sort-' + id, 'aria-pressed': String(ui.sort === id), onclick: () => settle({ sort: id, pop: '' }) }, n, ui.sort === id && icon('check')))))),
@@ -1974,21 +2068,21 @@ function viewTx() {
     ['privat', ownCat(S.cats, 'privat')?.id].includes(ui.cat) && peopleCard(),
     ui.cat === OPEN && typeof claudeCard === 'function' && claudeCard(),
     h('section', { style: 'margin-top:24px' }, h('div', {}, status('list')), !list.length && h('p', {}, 'Keine Buchungen gefunden.'),
-      ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true))) : days(list.slice(0, ui.limit)),
+      ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true, worth(t)))) : days(list.slice(0, ui.limit), worth),
       list.length > ui.limit && h('div', { class: 'row' }, plainBtn('mehr', 'Mehr anzeigen', () => settle({ limit: ui.limit + 100 }))))] };
 }
 /* Buchungen nach Tagen, damit das Datum nicht in jeder Zeile steht */
 const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const dayName = d => `${WEEKDAYS[new Date(d + 'T12:00:00Z').getUTCDay()]}, ${+d.slice(8)}. ${MONTHS[+d.slice(5, 7) - 1]}${ui.span === 'monat' ? '' : ' ' + d.slice(0, 4)}`;
-function days(list) {
+function days(list, worth) {
   const by = new Map(); list.forEach((t, i) => by.set(t.d, [...(by.get(t.d) || []), [t, i]]));
-  return h('div', { class: 'days' }, [...by].map(([d, l]) => h('div', { 'data-k': 'tag-' + d }, h('h3', { class: 'side' }, dayName(d)), h('div', { class: 'card group' }, l.map(([t, i]) => txCard(t, i))))));
+  return h('div', { class: 'days' }, [...by].map(([d, l]) => h('div', { 'data-k': 'tag-' + d }, h('h3', { class: 'side' }, dayName(d)), h('div', { class: 'card group' }, l.map(([t, i]) => txCard(t, i, false, worth(t)))))));
 }
-function txCard(t, i, date) {
-  const c = catOf(S, t);
-  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(t.a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + c.n + (byClaude(S, t) ? ' · von Claude' : ''))], () => {
+function txCard(t, i, date, a = t.a) {
+  const c = catOf(S, t), shares = sharesOf(S, t), auto = t.c && sharesOf(S, { ...t, c: '' });
+  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + (shares ? shareText(shares) : c.n) + (a !== t.a ? ` · Teil von ${exact(t.a, true)}` : '') + (byClaude(S, t) ? ' · von Claude' : ''))], () => {
     const ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && hasWord(x.t.toLowerCase(), w)).length : 0;
-    return [h('p', { class: 'any' }, t.t || 'Ohne Text'), h('h3', {}, 'Kategorie'), catPick('tc-' + t.id, c.id, ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)),
+    return [h('p', { class: 'any' }, t.t || 'Ohne Text'), shares && pairs(partsOf(S, t).map(z => [catOf(S, z).n, exact(z.a, true)])), h('h3', {}, shares ? 'Nur diese Buchung ändern' : 'Kategorie'), catPick('tc-' + t.id, shares ? '' : c.id, ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)), auto && !ask && plainBtn('ta-' + t.id, `Wieder aufteilen: ${shareText(auto)}`, () => commit('tc-' + t.id, () => { delete t.c; }), 'link'),
       ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle Buchungen, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
         h('label', { class: 'field' }, h('span', {}, 'Text'), h('input', { 'data-k': 'askw', class: ui.err?.k === 'askw' ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': ui.err?.k === 'askw' ? 'true' : undefined, value: ui.ask.w, oninput: e => { ui.ask.w = e.target.value; ui.err = null; render(); } }), status('askw')),
         h('div', { class: 'row', style: 'margin-top:10px' }, action('regel', 'Regel speichern', async step => {
@@ -2137,7 +2231,7 @@ function dropCat(c) {
   const y = Object.keys(S.plans).find(k => S.plans[k].items.some(z => z.c === c.id));
   if (y) return fail(new Fail('cd-' + c.id, `Wird in der Planung ${y} verwendet. Gib den Posten dort zuerst eine andere Kategorie.`));
   for (const z of kidsOf(S, c)) delete z.p;
-  S.cats = S.cats.filter(z => z !== c); S.rules = S.rules.filter(r => r.c !== c.id); for (const t of S.tx) if (t.c === c.id) delete t.c; delete S.home[c.id];
+  S.cats = S.cats.filter(z => z !== c); S.rules = S.rules.filter(r => r.s || r.c !== c.id).map(r => cleanRule(S.cats, r)); for (const t of S.tx) if (t.c === c.id) delete t.c; delete S.home[c.id];
   if (save()) ok('kat', `«${c.n}» entfernt`); settle({ open: '', sub: '' });
 }
 function catSettings() {
@@ -2186,7 +2280,7 @@ function viewSettings() {
           S.cats.push({ id: 'k' + uid(), n, k: ui.newKind, b: 0, ...(to === '*' ? { top: true } : to ? { p: to } : {}) }); f.value = ''; return save() || demo ? 'Hinzugefügt' : null;
         }, true)))),
     h('section', {}, h('h2', {}, 'Regeln'), !S.rules.length && h('p', { class: 'side' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet die App selbst zu.'),
-      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, (S.cats.find(c => c.id === r.c)?.n || '') + (r.ki ? ' · von Claude' : ''))], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
+      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, (r.s ? shareText(r.s) : S.cats.find(c => c.id === r.c)?.n || '') + (r.ki ? ' · von Claude' : ''))], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
     !demo && h('section', {}, h('h2', {}, 'Alles löschen'), sure('weg', 'Alle Daten auf diesem Gerät löschen', typeof syncCfg === 'function' && syncCfg() ? 'Alles auf diesem Gerät löschen und den Abgleich hier beenden? Auf den anderen Geräten und verschlüsselt auf dem Server bleiben die Daten.' : 'Alle Buchungen, Budgets, Planungen und Regeln endgültig löschen? Das geht nur mit einer Sicherung wieder zurück.', 'Endgültig löschen', () => {
       try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
       if (typeof setCfg === 'function') setCfg(null);
@@ -2306,7 +2400,7 @@ function merge(base, mine, theirs, first) {
   /* Beim Umstieg selbst ergänzte Kategorien sind keine Änderung: Budget oder Löschung vom anderen Gerät gilt. */
   if (!first) base = { ...marks(new Map(NEW_CATS.map(c => ['c:' + c.id, JSON.stringify(c)]))), ...base };
   /* Beim Verbinden kommen Startkategorien, die auf den anderen Geräten entfernt oder umgeordnet wurden, nicht zurück, ausser hier hängt etwas daran */
-  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).map(([, v]) => JSON.parse(v).c));
+  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).flatMap(([, v]) => { const x = JSON.parse(v); return [x.c, ...(x.s || []).map(z => z[0])]; }));
   const out = new Map();
   for (const [k, v] of mine) {
     if (first && !theirs.has(k) && std.get(k) === v && (k[0] === 'o' ? theirs.has('c:' + k.slice(2)) || !used.has(k.slice(2)) : k[0] === 'c' && !used.has(k.slice(2)))) continue;

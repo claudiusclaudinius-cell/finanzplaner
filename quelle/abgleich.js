@@ -54,6 +54,7 @@ function flatten(s) {
   for (const { tx, ...t } of s.trips) { put('u:' + t.id, t); for (const [k, on] of Object.entries(tx)) put(`u:${t.id}:${k}`, on); }
   for (const [k, on] of Object.entries(s.home)) put('h:' + k, on);
   if (s.ref) put('z:ref', s.ref);
+  if (s.begin) put('z:begin', s.begin);
   for (const [y, p] of Object.entries(s.plans)) { put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); put(`p:${y}:tax`, p.tax); for (const i of p.items) put(`p:${y}:item:${i.id}`, i); }
   if (s.exam) {
     const { from, learn, exam, back, flow, items, log, ...rest } = s.exam;
@@ -69,7 +70,7 @@ function unflatten(m) {
     const v = JSON.parse(raw);
     if (k[0] === 'e') { const [, what, id] = k.split(':'); if (what === 'zeit') Object.assign(e, v); else if (what === 'kosten') e.items.push(v); else if (what === 'monat') e.log[id] = v; else e[what] = v; continue; }
     if (k[0] === 'o') { tops.push([k.slice(2), v]); continue; }
-    if (k[0] === 'z') { s.ref = v; continue; }
+    if (k[0] === 'z') { s[k.slice(2)] = v; continue; }
     if (k[0] === 'h') { s.home[k.slice(2)] = v; continue; }
     if (k[0] === 'u') { const [, id, ...tx] = k.split(':'); if (tx.length) links.push([id, tx.join(':'), v]); else s.trips.push({ ...v, tx: {} }); continue; }
     if (k[0] === 'w') { s.worth[k.slice(2)] = v; continue; }
@@ -93,6 +94,12 @@ function baseFor9(base, mine) {
 }
 /* Dasselbe für Fassung 10 und «Privat & TWINT» */
 const baseFor10 = (base, mine) => mine.get('o:privat') === '"person"' ? { 'o:privat': textHash('"person"'), ...base } : base;
+/* Dasselbe für Fassung 14: Beginn der Planung und der Sparstart, der dabei mitging. War «from» vorher ein früherer Monat, passt der alte Stand zur Marke. */
+function baseFor14(base, mine) {
+  const out = { 'z:begin': textHash(JSON.stringify(BEGIN)), ...base }, now = mine.get('e:zeit'), e = now && JSON.parse(now);
+  if (e?.from === BEGIN) for (let i = 1; i <= 120; i++) if (textHash(JSON.stringify({ ...e, from: shiftMonth(BEGIN, -i) })) === base['e:zeit']) { out['e:zeit'] = textHash(now); break; }
+  return out;
+}
 /* base = Stand beim letzten Abgleich. Eine Änderung gewinnt gegen eine Löschung. Ändern beide denselben Eintrag, gilt dieses Gerät, beim ersten Verbinden der Server. */
 function merge(base, mine, theirs, first) {
   if (!first && same(mine, base)) return theirs;
@@ -135,7 +142,7 @@ async function syncRound() {
       const theirs = readRemote(await unseal(k, r.data));
       while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
       refresh(); if (!(c = syncCfg())) return;
-      const mine = flatten(S); takeState(merge(c.v >= 10 ? c.base : c.v === 9 ? baseFor10(c.base, mine) : baseFor9(c.base, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
+      const mine = flatten(S); const old = c.v >= 10 ? c.base : c.v === 9 ? baseFor10(c.base, mine) : baseFor9(c.base, mine); takeState(merge(c.v >= 14 ? old : baseFor14(old, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
     }
     refresh(); const now = flatten(S);
     if (same(now, c.base)) { setCfg({ ...c, at: Date.now() }); return; }

@@ -21,7 +21,7 @@ A.deepEqual(r.soll,[['sparen',false,0],['lernen',false,3550000],['lernen',false,
 A.equal(r.jetzt,100000);A.deepEqual(r.anlegen,[100000,0]);A(r.rt);A.deepEqual(r.bad,[1,1,1,1]);
 // Ein alter Plan rechnet weiter wie vorher, bis Elias umstellt
 const alt=()=>{const it=(id,n,a,r)=>({id,n,a,r});S=emptyState();addTx(S.tx,[{d:'2026-12-01',t:'Migros',a:-500},{d:'2026-12-02',t:'Sparen Anwaltsprüfung',a:-70000}]);S.plans={2027:{start:0,goal:0,tax:noTax(),items:[{id:'l',n:'Lohn netto',c:'lohn',a:500000,r:1,m:3,e:12}]}};
-S.exam={from:'2026-12',learn:'2028-03',exam:'2028-06',back:'2028-08',have:123400,rate:150000,pay:0,own:true,items:[it('leben-wohnen','Wohnen',200000,1),it('x1','Eigenes',30000,1),it('gebuehr','Prüfungsgebühr',0,0),it('kurs','Kurs',250000,0)],log:{'2026-12':5000}};linkPlan(S,true);save()};
+S.exam={from:'2027-03',learn:'2028-03',exam:'2028-06',back:'2028-08',have:123400,rate:150000,pay:0,own:true,items:[it('leben-wohnen','Wohnen',200000,1),it('x1','Eigenes',30000,1),it('gebuehr','Prüfungsgebühr',0,0),it('kurs','Kurs',250000,0)],log:{'2026-12':5000}};linkPlan(S,true);save()};
 const m=await dev(),i=await dev();const pw=await m.evaluate(async a=>{eval('('+a+')()');await syncStart();return syncCfg().pw},alt.toString());await i.evaluate(pw=>syncJoin(pw),pw);A.equal(await i.evaluate(()=>DATA_V),10);
 const kurz=()=>{const x=examStatus(S,'2027-01'),{rows,...y}=x;return JSON.stringify([y.target,y.total,y.proj,y.short,y.need,y.later,y.n,['2028-03','2028-05','2028-07'].map(m=>examStatus(S,m).soll),rows.map(r=>[r.m,r.learn,r.plan,r.bal])])};
 const vor=await m.evaluate(kurz),raw=await m.evaluate(()=>JSON.stringify(S.exam));await m.neu();A.equal(await m.evaluate(()=>JSON.stringify(S.exam)),raw);A.equal((await m.evaluate(kurz)),vor);

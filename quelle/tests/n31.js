@@ -13,4 +13,4 @@ await S(()=>go({part:'uebersicht'}));await k('ps-offen').click();await w();A.equ
 await S(()=>{for(const i of S.plans[2027].items)i.a=0;go({part:'uebersicht'})});A(/Noch keine Beträge/.test(await k('geplant').innerText()));
 await S(()=>{S.plans[2027].items[2].a=123456700;S.plans[2027].items[6].a=100;go({part:'uebersicht',open:'ps-g:fix',sub:'pk-wohnen'})});
 for(const width of [320,768,1300]){await p.setViewportSize({width,height:900});await w();A(await S(()=>document.documentElement.scrollWidth<=innerWidth),width);await bild('b'+width)}
-}).then(()=>console.log('n30 OK'),e=>{console.error(e);process.exit(1)});
+}).then(()=>console.log('n31 OK'),e=>{console.error(e);process.exit(1)});

@@ -47,7 +47,7 @@ async function rpc(name, args) {
 function flatten(s) {
   const m = new Map(), put = (k, v) => m.set(k, JSON.stringify(v));
   for (const { p, top, ...c } of s.cats) { put('c:' + c.id, c); if (top || p) put('o:' + c.id, top || p); }      // Zuordnung getrennt, damit sie ein Budget vom anderen Gerät nicht überschreibt
-  for (const r of s.rules) put('r:' + r.w, r);
+  for (const r of s.rules) put('r:' + ruleKey(r), r);
   for (const [k, w] of Object.entries(s.worth)) put('w:' + k, w);
   for (const x of s.imports) put('i:' + x.id, x);
   for (const t of s.tx) put('t:' + t.id, t);

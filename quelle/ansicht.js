@@ -190,7 +190,9 @@ const inCat = (key, c) => key.startsWith('g:') ? c.id === key.slice(2) || c.p ==
 const catName = key => key.startsWith('k:') ? KINDS[key.slice(2)] : S.cats.find(c => c.id === key.replace(/^g:/, ''))?.n;
 /* Zuerst die Oberkategorie antippen, dann die Unterkategorie */
 function catPick(k, cur, kinds, fn) {
-  const groups = catGroups(kinds), mine = groups.find(g => g.list.some(([c]) => c.id === cur)), on = ui.grp?.k === k && groups.find(g => g.id === ui.grp.id) || mine, take = id => { ui.grp = null; fn(id); };
+  const first = g => g.list[0][0].k === 'ein' ? 1 : 0;
+  const groups = catGroups(kinds); if (kinds[0] === 'ein') groups.sort((a, b) => first(b) - first(a));
+  const mine = groups.find(g => g.list.some(([c]) => c.id === cur)), on = ui.grp?.k === k && groups.find(g => g.id === ui.grp.id) || mine, take = id => { ui.grp = null; fn(id); };
   return h('div', { class: 'levels' }, chips(k, on?.id, groups.map(g => [g.id, g.n]), id => { const g = groups.find(z => z.id === id); if (g.list.length > 1) settle({ grp: { k, id } }); else take(id); }),
     on?.list.length > 1 && h('div', { class: 'under', 'data-k': 'under-' + k }, chips(k, cur, on.list.map(([c, n]) => [c.id, n]), take)));
 }
@@ -383,7 +385,7 @@ function viewTx() {
         h('div', { class: ui.pop === 'sort' ? 'open' : '', inert: ui.pop !== 'sort' }, SORTS.map(([id, n]) => h('button', { type: 'button', 'data-k': 'sort-' + id, 'aria-pressed': String(ui.sort === id), onclick: () => settle({ sort: id, pop: '' }) }, n, ui.sort === id && icon('check')))))),
       used.length > 1 && h('div', { class: 'swipe', style: 'margin-top:14px' }, chips('fc', now ? now.id : ui.cat, [['', 'Alle'], ...used.map(g => [g.id, g.n])], filter)),
       now?.list.length > 1 && h('div', { class: 'swipe', style: 'margin-top:8px', 'data-k': 'fc-unter' }, chips('fu', ui.cat, [[now.id, 'Alles'], ...now.list.map(([c, n]) => [c.id, n])], filter))),
-    ['privat', ownCat(S.cats, 'privat')?.id].includes(ui.cat) && peopleCard(),
+    ['privat', ownCat(S.cats, 'privat')?.id].includes(ui.cat) ? peopleCard() : ['ein', 'k:ein'].includes(ui.cat) && peopleCard(true),
     ui.cat === OPEN && typeof claudeCard === 'function' && claudeCard(),
     h('section', { style: 'margin-top:24px' }, h('div', {}, status('list')), !list.length && h('p', {}, 'Keine Buchungen gefunden.'),
       ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true, worth(t)))) : days(list.slice(0, ui.limit), worth),
@@ -399,14 +401,14 @@ function days(list, worth) {
 function txCard(t, i, date, a = t.a) {
   const c = catOf(S, t), shares = sharesOf(S, t), auto = t.c && sharesOf(S, { ...t, c: '' });
   return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + (shares ? shareText(shares) : c.n) + (a !== t.a ? ` · Teil von ${exact(t.a, true)}` : '') + (byClaude(S, t) ? ' · von Claude' : ''))], () => {
-    const ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && hasWord(x.t.toLowerCase(), w)).length : 0;
-    return [h('p', { class: 'any' }, t.t || 'Ohne Text'), shares && pairs(partsOf(S, t).map(z => [catOf(S, z).n, exact(z.a, true)])), h('h3', {}, shares ? 'Nur diese Buchung ändern' : 'Kategorie'), catPick('tc-' + t.id, shares ? '' : c.id, ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)), auto && !ask && plainBtn('ta-' + t.id, `Wieder aufteilen: ${shareText(auto)}`, () => commit('tc-' + t.id, () => { delete t.c; }), 'link'),
-      ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle Buchungen, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
+    const only = t.a > 0 && (c.k === 'ein' || !!personOf(t.t)), ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && (!only || x.a > 0) && hasWord(x.t.toLowerCase(), w)).length : 0;
+    return [h('p', { class: 'any' }, t.t || 'Ohne Text'), shares && pairs(partsOf(S, t).map(z => [catOf(S, z).n, exact(z.a, true)])), h('h3', {}, shares ? 'Nur diese Buchung ändern' : 'Kategorie'), catPick('tc-' + t.id, shares ? '' : c.id, t.a > 0 ? IN_KINDS : ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)), auto && !ask && plainBtn('ta-' + t.id, `Wieder aufteilen: ${shareText(auto)}`, () => commit('tc-' + t.id, () => { delete t.c; }), 'link'),
+      ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle ${only ? 'Eingänge' : 'Buchungen'}, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
         h('label', { class: 'field' }, h('span', {}, 'Text'), h('input', { 'data-k': 'askw', class: ui.err?.k === 'askw' ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': ui.err?.k === 'askw' ? 'true' : undefined, value: ui.ask.w, oninput: e => { ui.ask.w = e.target.value; ui.err = null; render(); } }), status('askw')),
         h('div', { class: 'row', style: 'margin-top:10px' }, action('regel', 'Regel speichern', async step => {
           const r = tidy(ui.ask.w).toLowerCase(); if (r.length < 2) throw new Fail('askw', 'Der Text braucht mindestens zwei Zeichen');
           await step(1);
-          S.rules = S.rules.filter(z => z.w !== r); S.rules.push({ w: r, c: t.c });
+          const rule = { w: r, c: t.c, ...(only ? { d: 'in' } : {}) }; S.rules = S.rules.filter(z => ruleKey(z) !== ruleKey(rule)); S.rules.push(rule);
           const saved = save(); ui.ask = null; ui.shut = ui.open; ui.open = ''; if (saved) ok('list', `Regel gespeichert: «${r}» gehört zu «${c.n}»`);
         }, true), plainBtn('nur', 'Nur diese Buchung', () => settle({ ask: null, open: '', shut: ui.open }))))];
   });
@@ -602,7 +604,7 @@ function viewSettings() {
           S.cats.push({ id: 'k' + uid(), n, k: ui.newKind, b: 0, ...(to === '*' ? { top: true } : to ? { p: to } : {}) }); f.value = ''; return save() || demo ? 'Hinzugefügt' : null;
         }, true)))),
     h('section', {}, h('h2', {}, 'Regeln'), !S.rules.length && h('p', { class: 'side' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet die App selbst zu.'),
-      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, (r.s ? shareText(r.s) : S.cats.find(c => c.id === r.c)?.n || '') + (r.ki ? ' · von Claude' : ''))], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
+      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + ruleKey(r), i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, (r.s ? shareText(r.s) : S.cats.find(c => c.id === r.c)?.n || '') + (r.d ? ' · nur Eingänge' : '') + (r.ki ? ' · von Claude' : ''))], () => [h('p', { class: 'any' }, `Gilt für ${r.d ? 'Eingänge' : 'Buchungen'} mit dem Text «${r.w}».`), plainBtn('rd-' + ruleKey(r), 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
     !demo && h('section', {}, h('h2', {}, 'Alles löschen'), sure('weg', 'Alle Daten auf diesem Gerät löschen', typeof syncCfg === 'function' && syncCfg() ? 'Alles auf diesem Gerät löschen und den Abgleich hier beenden? Auf den anderen Geräten und verschlüsselt auf dem Server bleiben die Daten.' : 'Alle Buchungen, Budgets, Planungen und Regeln endgültig löschen? Das geht nur mit einer Sicherung wieder zurück.', 'Endgültig löschen', () => {
       try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
       if (typeof setCfg === 'function') setCfg(null);

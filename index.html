@@ -2183,6 +2183,7 @@ function merge(base, mine, theirs, first) {
     if (first && !theirs.has(k) && std.get(k) === v && (k[0] === 'o' ? theirs.has('c:' + k.slice(2)) || !used.has(k.slice(2)) : k[0] === 'c' && !used.has(k.slice(2)))) continue;
     const w = theirs.get(k), b = base[k];
     if (v === w || w === undefined) { if (w !== undefined || b === undefined || textHash(v) !== b) out.set(k, v); }
+    else if (first && k[0] === 't' && !JSON.parse(w).c && JSON.parse(v).c) out.set(k, v);          // hier von Hand zugeordnet, dort noch offen: nicht verlieren
     else out.set(k, first || (b !== undefined && textHash(v) === b) ? w : v);
   }
   for (const [k, w] of theirs) if (!mine.has(k) && (base[k] === undefined || textHash(w) !== base[k])) out.set(k, w);

@@ -273,7 +273,7 @@ const START_CATS = [
   ['fix', 'Fixkosten', 'aus', true], ['wohnen', 'Wohnen', 'aus', 'fix'], ['versicherung', 'Versicherungen', 'aus', 'fix'], ['gesundheit', 'Gesundheit', 'aus', 'fix'], ['telekom', 'Telefon und Internet', 'aus', 'fix'], ['steuern', 'Steuern', 'aus', 'fix'], ['gebuehren', 'Bankgebühren', 'aus', 'fix'],
   ['essen', 'Essen', 'aus', true], ['lebensmittel', 'Lebensmittel', 'aus', 'essen'], ['restaurant', 'Restaurant', 'aus', 'essen'], ['mittag', 'Mittagessen bei der Arbeit', 'aus', 'essen'],
   ['verkehr', 'Mobilität', 'aus', true], ['oev', 'ÖV', 'aus', 'verkehr'], ['auto', 'Auto und Taxi', 'aus', 'verkehr'], ['arbeitsweg', 'Arbeitsweg', 'aus', 'verkehr'],
-  ['person', 'Persönliches', 'aus', true], ['einkauf', 'Einkäufe', 'aus', 'person'], ['freizeit', 'Freizeit', 'aus', 'person'], ['abos', 'Abonnements', 'aus', 'person'], ['bargeld', 'Bargeld', 'aus', 'person'],
+  ['person', 'Persönliches', 'aus', true], ['einkauf', 'Einkäufe', 'aus', 'person'], ['freizeit', 'Freizeit', 'aus', 'person'], ['abos', 'Abonnements', 'aus', 'person'], ['bargeld', 'Bargeld', 'aus', 'person'], ['privat', 'Privat & TWINT', 'aus', 'person'],
   ['reisen', 'Reisen', 'aus', true],
   [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['pruefung', 'Sparen für die Anwaltsprüfung', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
 ];
@@ -306,7 +306,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 9;                                         // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien
+const DATA_V = 10;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -325,8 +325,8 @@ function addTx(list, incoming) {
   }
   return list;
 }
-/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6, die Oberkategorien und die Unterkategorien von «Mobilität» mit Fassung 9. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
-const TOPS = ['fix', 'essen', 'verkehr', 'person'], SUBS = ['mittag', 'oev', 'auto', 'arbeitsweg'];
+/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6, die Oberkategorien und die Unterkategorien von «Mobilität» mit Fassung 9, «Privat & TWINT» mit Fassung 10. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
+const TOPS = ['fix', 'essen', 'verkehr', 'person'], SUBS = ['mittag', 'oev', 'auto', 'arbeitsweg', 'privat'];
 const NEW_CATS = ['reisen', 'anlegen', 'abos', 'pruefung', ...TOPS, ...SUBS].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
 const ALIAS = { abos: ['abos', 'abo', 'abonnemente'], oev: ['oev', 'öffentlicher verkehr'], auto: ['auto', 'taxi'], mittag: ['mittagessen'] };
 function ownCat(cats, id) {
@@ -334,7 +334,12 @@ function ownCat(cats, id) {
   if (same || !d || TOPS.includes(id)) return same;
   return cats.find(c => (SUBS.includes(id) ? c.k === 'aus' && !c.top : c.k !== 'ein') && [d.n.toLowerCase(), ...(ALIAS[id] || [])].includes(c.n.trim().toLowerCase()));
 }
-function withNewCats(cats, v) { const all = withOldCats(cats, v); return v < 9 ? withTops(all) : all; }
+function withNewCats(cats, v) { const all = withOldCats(cats, v); return v < 9 ? withTops(all) : v < 10 ? withPrivat(all) : all; }
+function withPrivat(cats) {
+  if (ownCat(cats, 'privat')) return cats;
+  const out = [...cats]; out.splice(out.findIndex(c => c.id === OPEN), 0, { ...NEW_CATS.find(c => c.id === 'privat'), ...(cats.some(c => c.id === 'person' && c.top) ? { p: 'person' } : {}) });
+  return out;
+}
 /* Umstieg auf Fassung 9: Die Startkategorien erhalten ihre Oberkategorie, eigene bleiben ohne, bis man sie selbst einordnet. */
 function withTops(cats) {
   const out = cats.map(c => c.id === 'verkehr' && c.n === 'Verkehr' ? { ...c, n: 'Mobilität' } : { ...c });
@@ -631,7 +636,7 @@ function knownWords(low) {
   if (!l) { if (wordHits.size > 30000) wordHits.clear(); wordHits.set(low, l = wordsIn(low)); }
   return l;
 }
-/* Reihenfolge: von Hand gewählt, eigene Regeln, bekannte Namen, Regeln von Claude (ki), zuletzt das Verzeichnis. Was weiter hinten steht, füllt nur Lücken und überschreibt nie etwas. */
+/* Reihenfolge: von Hand gewählt, eigene Regeln, bekannte Namen, Regeln von Claude (ki), dann das Verzeichnis und zuletzt, ob die Zahlung privat aussieht. Was weiter hinten steht, füllt nur Lücken und überschreibt nie etwas. */
 function ruleOf(s, t, get) {
   const low = t.t.toLowerCase(), best = list => list.filter(r => get(r.c)).sort((a, b) => b.w.length - a.w.length)[0], own = ki => best(s.rules.filter(r => !!r.ki === ki && hasWord(low, r.w)));
   const known = knownWords(low);
@@ -642,7 +647,7 @@ function catOf(s, t) {
   const get = catGet(s);
   if (t.c && get(t.c)) return get(t.c);
   const r = ruleOf(s, t, get);
-  return (r && get(r.c)) || (t.a > 0 && get('ein')) || get(OPEN);
+  return (r && get(r.c)) || (isPrivate(t) && get('privat')) || (t.a > 0 && get('ein')) || get(OPEN);
 }
 const byClaude = (s, t) => { if (!s.rules.some(r => r.ki)) return false; const get = catGet(s); return !(t.c && get(t.c)) && !!ruleOf(s, t, get)?.ki; };
 /* inn, out, inv und rest folgen genau den Buchungen. by enthält zusätzlich, was die Reisen zwischen den Kategorien verschieben:
@@ -661,6 +666,7 @@ function sums(s, month, trips = tripInfo(s)) {
 }
 const FILLER = /^(einkauf|kartenzahlung|zahlung|debitkarte|kreditkarte|karte|e-banking|auftrag|dauerauftrag|gutschrift|belastung|lastschrift|vergütung|twint|maestro|visa|mastercard|debit|zu|gunsten|an|von|vom|nr\.?|chf|mobile|ebill|online|ag|gmbh|sa)$/i;
 function guessWord(text) {
+  const who = personOf(text)?.w; if (who) return who;
   const name = merchantName(text).split(' ').slice(0, 2).join(' '); if (name) return name;
   const words = [];
   for (const w of text.split(/[\s,;]+/)) {
@@ -1021,7 +1027,7 @@ function places(tx) {
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6, 7, 8, 9].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && Number.isInteger(o.v) && o.v >= 1 && o.v <= DATA_V && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
     o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
@@ -1166,6 +1172,75 @@ function findDir(text) {
   for (let n = Math.min(5, l.length); n > 0; n--) { const p = l.slice(0, n).join(' '); if (p.length >= 11) { const c = dirPrefix(p); if (c) return c; } }
   for (const w of l) for (const [c, re] of ENDINGS) if (re.test(w)) return c;
   return '';
+}
+
+/* ---------- TWINT und Überweisungen an Personen ----------
+   Läuft nur auf dem Gerät. Was privat aussieht und sonst nirgends hingehört, kommt in «Privat & TWINT». Rückzahlungen werden dort abgezogen. */
+/* Kein privater Empfänger, auch wenn ein Name dabeisteht. Solches bleibt offen, damit zum Beispiel Miete oder Vorsorge nicht untergeht. */
+const BUSINESS = new RegExp(flat('immobil|verwaltung|treuhand|liegenschaft|versicherung|vorsorge|kasse|bank|kanzlei|advokat|anwalt|anwält|notar|praxis|institut|universit|schule|steuer|konto|sparen|depot|invest|lohn|salär|gehalt|honorar|miete|mietzins|kaution|stipendi|rente|zins|dividend|\\.(ch|com|org|net)(?![a-z])|(^|[^a-z])(amt|3a)(?![a-z])'));
+const TWINT = /(^|[^\p{L}])twint(?!\p{L})/iu, STANDING = /(^|[^\p{L}])dauerauftrag(?!\p{L})/iu, PARTICLE = wordSet('de da di do dos du del della la le van von der den ten ter el al');
+const PRIVATE_IN = 50000;                                 // grössere Eingänge ohne TWINT bleiben Einnahmen, zum Beispiel Lohn von einer Arbeitgeberin mit Personennamen
+const personHits = new Map();
+/* { w: Name oder Nummer, wie sie im Text steht, k: Vergleichsform, twint, named: enthält einen bekannten Vornamen, standing } oder null, wenn der Text nicht privat aussieht */
+function personOf(text) {
+  let p = personHits.get(text); if (p !== undefined) return p;
+  if (personHits.size > 30000) personHits.clear();
+  personHits.set(text, p = findPerson(text)); return p;
+}
+function findPerson(text) {
+  const twint = TWINT.test(text), low = flat(text.toLowerCase()), full = merchantName(text);
+  if (BILL.test(text) || BUSINESS.test(low) || (CARD.test(text) && !twint)) return null;
+  const j = judge(text, full), phone = /(?:\+|00)\d{2}[\s\d]{8,}\d|(?<!\d)07\d[\s/.]?\d{3}[\s.]?\d{2}[\s.]?\d{2}(?!\d)/.exec(text)?.[0] || '';
+  if (full && full.split(/[\s\-/]+/).some(w => COMPANY.has(bare(w)))) return null;
+  if (j.send || (!full && !phone && !twint)) return null;
+  const l = full.split(' ').filter(Boolean); let n = Math.min(2, l.length); while (n < l.length && PARTICLE.has(bare(l[n - 1]))) n++;
+  let w = l.slice(0, n).join(' ');
+  if (l.length === 1) {                                   // «Muster, Anna»: Der Vorname steht nach dem Komma. Ein Nachname allein gilt nur zusammen mit dem Wort davor, sonst träfe die Regel auch Geschäfte.
+    const at = text.indexOf(w), after = /^,\s*(\p{L}[\p{L}'’-]+)/u.exec(text.slice(at + w.length)), before = /(\S+)\s+$/.exec(text.slice(0, at));
+    if (after && !STOP.has(bare(after[1])) && !LEAD.has(bare(after[1]))) w += after[0]; else if (before && !NAMES.has(bare(w))) w = before[0] + w;
+  }
+  if (!w) w = phone;
+  w = tidy(w); if (w && !hasWord(text.toLowerCase(), w.toLowerCase())) w = '';
+  const label = tidy(l.length === 1 && !w.includes(',') ? l[0] : w), parts = tokens(label);
+  return { w, n: label, k: parts.sort().join(' '), twint, standing: STANDING.test(text), named: parts.some(z => NAMES.has(z)) };
+}
+/* Eingänge nur, wenn es nach Rückzahlung aussieht. Im Zweifel bleibt es eine Einnahme. */
+function isPrivate(t) {
+  const p = personOf(t.t); if (!p) return false;
+  return t.a < 0 || p.twint || (p.named && !p.standing && t.a < PRIVATE_IN);
+}
+/* Alle Personen mit ihren Buchungen, grösste Beträge zuerst. rules = Texte, die eine Regel braucht, damit sie alle Schreibweisen trifft */
+function people(s) {
+  const by = new Map();
+  for (const t of s.tx) {
+    const p = personOf(t.t); if (!p || !p.k) continue;
+    if (!isPrivate(t) && !p.named) continue;
+    const low = t.t.toLowerCase(); if (knownWords(low).some(x => x.c !== 'lohn' || t.a > 0)) continue;
+    const o = by.get(p.k) || { k: p.k, n: p.n, rules: new Set(), tx: [], cats: new Set(), sum: 0, gross: 0 };
+    o.rules.add(p.w.toLowerCase()); o.tx.push(t); o.cats.add(catOf(s, t).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(p.k, o);
+  }
+  return [...by.values()].sort((a, b) => b.gross - a.gross || a.k.localeCompare(b.k));
+}
+/* Gilt für alle Buchungen der Person, auch künftige. Zurück auf «Privat & TWINT» heisst: keine Regel mehr. */
+function setPerson(s, o, c) {
+  s.rules = s.rules.filter(r => !o.rules.has(r.w));
+  if (c !== ownCat(s.cats, 'privat')?.id) for (const w of o.rules) s.rules.push({ w, c });
+}
+let peopleMax = 20;
+function peopleCard() {
+  const all = people(S); if (!all.length) return null;
+  return h('section', { 'data-k': 'personen' }, h('h2', {}, 'Personen'), h('p', { class: 'side' }, 'Ordne eine Person einmal zu, dann gilt es für alle ihre Buchungen. Alle Monate.'), h('div', {}, status('personen')),
+    h('div', { class: 'list' }, all.slice(0, peopleMax).map((o, i) => { const cats = [...o.cats];
+      return fold('pe-' + o.k, i, [line(o.n, exact(o.sum, true)), h('span', { class: 'side' }, `${many(o.tx.length, 'Buchung', 'Buchungen')} · ${cats.length > 1 ? 'Verschiedene Kategorien' : catName(cats[0])}`)], () => [
+        catPick('pc-' + o.k, cats.length > 1 ? '' : cats[0], ['aus', 'ein', 'anlage', 'neutral'], v => commit('pc-' + o.k, () => { setPerson(S, o, v); ui.shut = ui.open; ui.open = ''; return { k: 'personen', text: `«${o.n}» gehört zu «${catName(v)}»` }; })), h('div', {}, status('pc-' + o.k)),
+        pairs([...o.tx].sort((x, y) => y.d.localeCompare(x.d)).slice(0, 12).map(t => [showDate(t.d), exact(t.a, true)])),
+        o.rules.size === 1 && h('div', { class: 'row' }, plainBtn('pb-' + o.k, 'Buchungen ansehen', () => go({ tab: 'buchungen', cat: '', q: [...o.rules][0], span: 'alle' })))]); })),
+    all.length > peopleMax && h('div', { class: 'row' }, plainBtn('pe-mehr', 'Mehr Personen', () => { peopleMax += 40; settle({}); })));
+}
+function peopleSetting() {
+  const c = ownCat(S.cats, 'privat'); if (!c || !people(S).length) return null;
+  return h('section', { 'data-k': 'personen-set' }, h('h2', {}, 'TWINT und Überweisungen'), h('p', {}, `Zahlungen an Personen kommen in «${c.n}». Was sie dir zurückzahlen, wird dort abgezogen.`),
+    h('div', { class: 'list' }, goCard('personen-hin', 0, h('span', { class: 'name' }, 'Personen zuordnen'), { tab: 'buchungen', cat: c.id, q: '', span: 'alle' })));
 }
 
 /* ---------- Ansicht «Sparplan» für die Anwaltsprüfung ---------- */
@@ -1846,6 +1921,7 @@ function viewTx() {
         h('div', { class: ui.pop === 'sort' ? 'open' : '', inert: ui.pop !== 'sort' }, SORTS.map(([id, n]) => h('button', { type: 'button', 'data-k': 'sort-' + id, 'aria-pressed': String(ui.sort === id), onclick: () => settle({ sort: id, pop: '' }) }, n, ui.sort === id && icon('check')))))),
       used.length > 1 && h('div', { class: 'swipe', style: 'margin-top:14px' }, chips('fc', now ? now.id : ui.cat, [['', 'Alle'], ...used.map(g => [g.id, g.n])], filter)),
       now?.list.length > 1 && h('div', { class: 'swipe', style: 'margin-top:8px', 'data-k': 'fc-unter' }, chips('fu', ui.cat, [[now.id, 'Alles'], ...now.list.map(([c, n]) => [c.id, n])], filter))),
+    ['privat', ownCat(S.cats, 'privat')?.id].includes(ui.cat) && peopleCard(),
     ui.cat === OPEN && typeof claudeCard === 'function' && claudeCard(),
     h('section', { style: 'margin-top:24px' }, h('div', {}, status('list')), !list.length && h('p', {}, 'Keine Buchungen gefunden.'),
       ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true))) : days(list.slice(0, ui.limit)),
@@ -2046,6 +2122,7 @@ function viewSettings() {
         return restore(n);
       }))),
     typeof syncCard === 'function' && syncCard(),
+    peopleSetting(),
     typeof claudeSetting === 'function' && claudeSetting(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;
@@ -2171,6 +2248,8 @@ function baseFor9(base, mine) {
   for (const { id, top, p } of cleanTops(withTops(cats))) if (top || p) out['o:' + id] = textHash(JSON.stringify(top || p));
   return out;
 }
+/* Dasselbe für Fassung 10 und «Privat & TWINT» */
+const baseFor10 = (base, mine) => mine.get('o:privat') === '"person"' ? { 'o:privat': textHash('"person"'), ...base } : base;
 /* base = Stand beim letzten Abgleich. Eine Änderung gewinnt gegen eine Löschung. Ändern beide denselben Eintrag, gilt dieses Gerät, beim ersten Verbinden der Server. */
 function merge(base, mine, theirs, first) {
   if (!first && same(mine, base)) return theirs;
@@ -2213,7 +2292,7 @@ async function syncRound() {
       const theirs = readRemote(await unseal(k, r.data));
       while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
       refresh(); if (!(c = syncCfg())) return;
-      const mine = flatten(S); takeState(merge(c.v >= 9 ? c.base : baseFor9(c.base, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
+      const mine = flatten(S); takeState(merge(c.v >= 10 ? c.base : c.v === 9 ? baseFor10(c.base, mine) : baseFor9(c.base, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
     }
     refresh(); const now = flatten(S);
     if (same(now, c.base)) { setCfg({ ...c, at: Date.now() }); return; }

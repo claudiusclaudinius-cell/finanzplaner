@@ -47,7 +47,7 @@ async function rpc(name, args) {
 function flatten(s) {
   const m = new Map(), put = (k, v) => m.set(k, JSON.stringify(v));
   for (const { p, top, ...c } of s.cats) { put('c:' + c.id, c); if (top || p) put('o:' + c.id, top || p); }      // Zuordnung getrennt, damit sie ein Budget vom anderen Gerät nicht überschreibt
-  for (const r of s.rules) put('r:' + r.w, r);
+  for (const r of s.rules) put('r:' + ruleKey(r), r);
   for (const [k, w] of Object.entries(s.worth)) put('w:' + k, w);
   for (const x of s.imports) put('i:' + x.id, x);
   for (const t of s.tx) put('t:' + t.id, t);
@@ -99,7 +99,7 @@ function merge(base, mine, theirs, first) {
   /* Beim Umstieg selbst ergänzte Kategorien sind keine Änderung: Budget oder Löschung vom anderen Gerät gilt. */
   if (!first) base = { ...marks(new Map(NEW_CATS.map(c => ['c:' + c.id, JSON.stringify(c)]))), ...base };
   /* Beim Verbinden kommen Startkategorien, die auf den anderen Geräten entfernt oder umgeordnet wurden, nicht zurück, ausser hier hängt etwas daran */
-  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).map(([, v]) => JSON.parse(v).c));
+  const std = first ? flatten(emptyState()) : null, used = first && new Set([...mine].filter(([k]) => /^[tr]:|:item:/.test(k)).flatMap(([, v]) => { const x = JSON.parse(v); return [x.c, ...(x.s || []).map(z => z[0])]; }));
   const out = new Map();
   for (const [k, v] of mine) {
     if (first && !theirs.has(k) && std.get(k) === v && (k[0] === 'o' ? theirs.has('c:' + k.slice(2)) || !used.has(k.slice(2)) : k[0] === 'c' && !used.has(k.slice(2)))) continue;

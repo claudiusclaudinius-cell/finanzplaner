@@ -56,7 +56,7 @@ function tripBody(x, info) {
 /* Zur Wahl stehen Buchungen aus «Reisen» vom Jahr davor bis zwei Monate danach, die nicht zu einer anderen Reise gehören */
 function tripTx({ t }, info) {
   const lo = addDays(t.from, -365), hi = addDays(t.to, 60), own = z => info.owner.get(z) === t, k = 'ut-' + t.id;
-  const all = S.tx.filter(z => own(z) || (z.d >= lo && z.d <= hi && !info.owner.has(z) && catOf(S, z) === info.cat)).sort((p, q) => q.d.localeCompare(p.d));
+  const all = booked(S).filter(z => own(z) || (z.d >= lo && z.d <= hi && !info.owner.has(z) && catOf(S, z) === info.cat)).sort((p, q) => q.d.localeCompare(p.d));
   let spare = ui.allTx === t.id ? Infinity : 5; const show = all.filter(z => own(z) || spare-- > 0);
   return h('div', { class: 'picks', 'data-k': k }, h('h3', {}, 'Gehört dazu'), !all.length && h('p', { class: 'side' }, 'Noch keine Buchung in der Kategorie «Reisen».'),
     show.map(z => toggle(`${k}-${z.id}`, [guessWord(z.t) || z.t.slice(0, 40) || 'Ohne Text', h('br'), h('span', { class: 'side' }, `${exact(-z.a)}, ${shortDay(z.d, true)}`)], own(z), v => commit(k + '-st', () => { t.tx[z.id] = v; }))),

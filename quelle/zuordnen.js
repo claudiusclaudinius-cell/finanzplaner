@@ -71,7 +71,7 @@ async function assign(list, step = tick) {
     refresh(); const now = readClaude(); if (!now) break;                       // inzwischen entfernt oder in einem anderen Fenster geändert
     const answers = part.map((x, n) => ({ w: x.w, ...(got.get(n) || { c: '', sure: false, brand: '', missing: true }) })).filter(a => !a.missing).map(a => S.cats.some(z => z.id === a.c) ? a : { ...a, c: '' });
     for (const a of answers) {
-      if (a.c && a.sure) { const w = ruleText(S, a.w, a.c, a.brand, answers); if (!S.rules.some(r => r.w === w)) S.rules.push({ w, c: a.c, ki: true }); delete now.seen[a.w]; sum.done++; }
+      if (a.c && a.sure) { const w = ruleText(S, a.w, a.c, a.brand, answers); if (!S.rules.some(r => r.w === w && !r.d)) S.rules.push({ w, c: a.c, ki: true }); delete now.seen[a.w]; sum.done++; }
       else { now.seen[a.w] = a.c ? { c: a.c } : null; sum[a.c ? 'maybe' : 'none']++; }
     }
     now.log = [...new Set([...part.map(x => x.n), ...now.log])].slice(0, 200); setClaude(now);
@@ -99,7 +99,7 @@ function claudeCard() {
   return h('section', { 'data-k': 'claude' }, h('h2', {}, 'Mit Claude zuordnen'),
     claudeErr && h('p', { class: 'warn', 'data-k': 'claude-err' }, claudeErr),
     hints.length > 0 && h('div', { class: 'list', 'data-k': 'claude-hints', style: 'margin-bottom:14px' }, hints.map(x => h('div', { class: 'card pad', 'data-k': 'ch-' + x.w }, h('p', { class: 'any' }, x.n), h('p', { class: 'side' }, `Vorschlag: ${catName(c.seen[x.w].c)}`),
-      h('div', { class: 'row' }, plainBtn('cj-' + x.w, 'Übernehmen', () => { S.rules = S.rules.filter(r => r.w !== x.w); S.rules.push({ w: x.w, c: c.seen[x.w].c }); forget(x.w, true); if (save()) ok('claude-los', 'Regel gespeichert'); settle({}); }, 'btn main'), plainBtn('cn-' + x.w, 'Verwerfen', () => { forget(x.w); settle({}); }))))),
+      h('div', { class: 'row' }, plainBtn('cj-' + x.w, 'Übernehmen', () => { S.rules = S.rules.filter(r => r.w !== x.w || r.d); S.rules.push({ w: x.w, c: c.seen[x.w].c }); forget(x.w, true); if (save()) ok('claude-los', 'Regel gespeichert'); settle({}); }, 'btn main'), plainBtn('cn-' + x.w, 'Verwerfen', () => { forget(x.w); settle({}); }))))),
     fresh.length > 0 && [h('p', { class: 'side' }, 'Gesendet werden nur diese Namen und deine Ausgabenkategorien, kein Betrag und kein Datum. Gilt für alle Monate.'),
       h('div', { class: 'list' }, fresh.length > kept.length && fold('cs-an', 0, line('Händler', String(fresh.length - kept.length)), () => rows(fresh.filter(x => x.send))),
         kept.length > 0 && fold('cs-aus', 1, line('Wohl privat, bleibt hier', String(kept.length)), () => rows(kept)))],

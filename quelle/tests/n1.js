@@ -22,7 +22,7 @@ await k('sort').click();await w();await k('sort-gross').click();await w();A(/Loh
 await k('sort').click();await p.keyboard.press('Escape');await w();A.equal(await S(()=>ui.pop+document.activeElement.dataset.k),'sort');
 await k('span-alle').click();await w();A(/9 Buchungen/.test(await body()));A.equal(await k('period').count(),0);
 // Menü
-await nav('verlauf');A(/November 2026/.test(await body()));A.equal(await S(()=>document.querySelector('.drawer').inert),true);
+await S(()=>go({tab:'monat',scope:'alle'}));await nav('monat');A(/November 2026/.test(await body()));A.equal(await S(()=>document.querySelector('.drawer').inert),true);
 await nav('einstellungen');const [d]=await Promise.all([p.waitForEvent('download'),k('sich').click()]);await d.saveAs('bak3.json');await w();A(/In den Downloads/.test(await body()));
 const all=()=>S(()=>JSON.stringify([S.tx.map(t=>[t.d,t.t,t.a,t.c,t.i]),S.cats,S.rules,Object.values(S.plans).map(q=>q.items.length)]));const was=await all();
 await k('cat-add').click();await w();A(/Bitte einen Namen/.test(await body()));await k('cat-neu').fill('Haustier');await k('cat-add').click();await w();A(await S(()=>S.cats.some(c=>c.n=='Haustier'&&c.k=='aus')));A.equal(await k('cat-neu').inputValue(),'');

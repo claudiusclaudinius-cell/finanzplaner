@@ -11,42 +11,6 @@ function readClaude() {
 }
 function setClaude(c) { if (c) localStorage.setItem(CLAUDE_KEY, JSON.stringify(c)); else { localStorage.removeItem(CLAUDE_KEY); claudeErr = ''; claudePick = {}; } }
 
-const wordSet = s => new Set(s.split(' '));
-/* Steht vor dem Namen und gehört nicht dazu */
-const LEAD = wordSet('einkauf online-einkauf onlineeinkauf kauf kartenzahlung kartenkauf zahlung bezahlung zahlungsauftrag debitkarte kreditkarte karte e-banking ebanking auftrag dauerauftrag gutschrift belastung lastschrift basislastschrift abbuchung vergütung überweisung twint maestro visa mastercard debit credit v-pay pos kontaktlos zu zugunsten gunsten an bei von vom am der die das nr chf eur usd mobile ebill online dienstleistung dienstleistungen paypal sumup zettle sq stripe inland ausland');
-/* Beendet den Namen */
-const STOP = wordSet('karte karten-nr kartennr kartennummer kartenzahlung datum uhr vom am mitteilung mitteilungen referenz ref referenznummer rechnung rechnungsnummer konto iban valuta chf eur usd betrag kurs zahlungszweck grund');
-const COMPANY = wordSet('ag gmbh sa sàrl sarl sagl kg kig ltd inc llc co genossenschaft stiftung verein verband verlag hochschule universität schule gemeinde stadt kanton amt restaurant café cafe bar bistro kiosk shop store laden markt garage praxis coiffeur salon studio atelier hotel pizzeria bäckerei apotheke drogerie blumen buchhandlung reinigung kino theater museum club center zentrum service services');
-const CARD = /(^|[^\p{L}])(einkauf|online-einkauf|kauf|kartenzahlung|kartenkauf|debitkarte|kreditkarte|maestro|visa|mastercard|v-pay|kartennr|karten-nr)(?!\p{L})/iu;
-const BILL = /(^|[^\p{L}])(ebill|lastschrift|basislastschrift)(?!\p{L})/iu;
-const TRANSFER = /(^|[^\p{L}])(twint|vergütung|dauerauftrag|überweisung|zahlung|zahlungsauftrag|auftrag|gutschrift|e-banking|ebanking|zugunsten|gunsten)(?!\p{L})/iu;
-const PHONE = /(\+|00)\d{2}[\s\d]{8,}|(^|\D)07\d[\s/.]?\d{3}[\s.]?\d{2}[\s.]?\d{2}(?!\d)|\S@\S/;
-const NAMES = wordSet('adrian agnes albert alessandro alessia alex alexander alexandra alfred alice alina amélie amelie ana andrea andreas andrin angela angelo anita anja anna annina anne annemarie anton antonio ariane armin arthur astrid aurora barbara bastian beat beatrice beatrix ben benjamin bernadette bernhard bettina bianca björn bruno brigitte carina carla carlo carlos carmen carolina caroline cécile céline celine chantal charlotte chiara christa christian christina christine christoph christopher clara claudia claudio claudius corina corinne cornelia cyril damian damiano daniel daniela daniele dario david deborah denis denise diana diego dieter dominic dominik dominique doris edith eduard elena eliane elias elif elin elisa elisabeth ella emil emilia emily emma eric erich erik erika ernst esther eva evelyn evelyne fabian fabienne fabio fabrizio felix fiona flavia flavio florian francesca francesco francisco franco frank franz franziska frieda fritz gabriel gabriela gabriele georg gerhard gian gianluca gina giorgio giovanni giulia giuseppe gregor guido hannah hanna hans hansjörg hanspeter heidi heinz helen helena helene helga henri herbert hermann hugo ines irene iris isabel isabella isabelle ivan ivana ivo jacqueline jakob jan jana janine jannik jean jennifer jens jessica joël joel johanna johannes john jonas jonathan jörg jorge josef josé jose joshua judith julia julian julie jürg jürgen karin karl katharina kathrin katja katrin kevin kilian klara klaus kurt lara lars laura laurent lea leandro lena leo leon leonie levin lia liam lily lina linda linus lisa livia livio lorena lorenzo louis louisa luana luca lucas lucia luciano luis luisa lukas luna lynn magdalena maja malin manfred manuel manuela marc marcel marcela marcella marco marcus margrit maria marianne marie marina mario marion markus marlene martin martina matteo matthias maurice mauro max maya melanie melissa mia micha michael michaela michel michèle michelle miguel mila milena milan mirco miriam mirjam mohamed mohammed monica monika moritz nadia nadine nadja natalie nathalie nelson nico nicola nicolas nicole nils nina noah noel noemi noémie nora norbert olivia oliver olivier oscar otto pablo pascal patricia patrick patrik paul paula paulo pedro peter petra philipp philippe pia pierre pirmin rahel ralf ralph ramon raphael rebecca rebekka regina regula reinhard remo renata renate rené rene reto ricardo richard rita robert roberto robin roger roland rolf roman romana romina rosa rosmarie ruben rudolf ruth sabine sabrina salome samira samuel sandra sandro sara sarah sascha sebastian selina severin sibylle silas silvan silvia silvio simon simona simone sina sofia sonja sophia sophie stefan stefania stefanie stefano stephan stephanie susanna susanne sven sylvia tamara tanja tatjana teresa theo theresa thomas tim timo tina tobias tom ueli ulrich urs ursina ursula valentin valentina valeria valérie vanessa vera verena veronika victor viktor viktoria vincent vivienne walter werner wolfgang xaver yanick yannick yves yvonne zoe zoé');
-const bare = w => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-
-/* Zusammenhängender Name aus dem Buchungstext, höchstens vier Wörter und nie mit einer Ziffer. Er kommt genau so im Text vor, damit er auch als Regel taugt. */
-function merchantName(text) {
-  const out = [];
-  for (const raw of text.replace(/[*|]/g, ' ').split(/\s+/)) {
-    const b = bare(raw), code = /^(\p{L}[\p{L}&'’.]{2,})[-_#/]\d+[,;]?$/u.exec(raw), clean = code ? code[1] : raw.replace(/[,;:.)]+$/, '');
-    if (!out.length && (!b || LEAD.has(b) || STOP.has(b) || /^x+$/.test(b) || (/\d/.test(raw) && !code) || !/\p{L}/u.test(raw) || /@/.test(raw))) continue;
-    if (out.length && ((!b && !/^[&+]$/.test(raw)) || STOP.has(b) || /^x{3,}$/.test(b) || /@/.test(raw) || (/\d/.test(raw) && !code) || /^[(\[]/.test(raw) || !(/\p{L}/u.test(raw) || /^[&+]$/.test(raw)))) break;
-    out.push(out.length ? clean : clean.replace(/^[^\p{L}]+/u, ''));
-    if (code || /[,;:)]$/.test(raw) || out.length === 4) break;
-  }
-  while (out.length && !/\p{L}/u.test(out.at(-1))) out.pop();
-  const n = out.join(' ').slice(0, 60).trim();
-  return n.length >= 3 && hasWord(text.toLowerCase(), n.toLowerCase()) ? n : '';
-}
-/* send: darf hinaus. known: Die Zahlungsart ist eindeutig, sonst sendet die App nicht von selbst. */
-function judge(text, name) {
-  const parts = name.split(/[\s\-/]+/).map(bare), firm = parts.some(w => COMPANY.has(w)), person = parts.some(w => NAMES.has(w)), twint = hasWord(text.toLowerCase(), 'twint');
-  if (PHONE.test(text)) return { send: false, known: true };
-  if (firm) return { send: true, known: true };
-  if (CARD.test(text)) return { send: !(twint && person), known: true };
-  if (BILL.test(text)) return { send: !person, known: true };
-  return TRANSFER.test(text) ? { send: false, known: true } : { send: !person, known: false };
-}
 /* Alle offenen Ausgaben nach Name zusammengefasst */
 function openNames(s) {
   const by = new Map();

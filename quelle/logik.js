@@ -7,31 +7,32 @@ const START_CATS = [
   ['fix', 'Fixkosten', 'aus', true], ['wohnen', 'Wohnen', 'aus', 'fix'], ['versicherung', 'Versicherungen', 'aus', 'fix'], ['gesundheit', 'Gesundheit', 'aus', 'fix'], ['telekom', 'Telefon und Internet', 'aus', 'fix'], ['steuern', 'Steuern', 'aus', 'fix'], ['gebuehren', 'Bankgebühren', 'aus', 'fix'],
   ['essen', 'Essen', 'aus', true], ['lebensmittel', 'Lebensmittel', 'aus', 'essen'], ['restaurant', 'Restaurant', 'aus', 'essen'], ['mittag', 'Mittagessen bei der Arbeit', 'aus', 'essen'],
   ['verkehr', 'Mobilität', 'aus', true], ['oev', 'ÖV', 'aus', 'verkehr'], ['auto', 'Auto und Taxi', 'aus', 'verkehr'], ['arbeitsweg', 'Arbeitsweg', 'aus', 'verkehr'],
-  ['person', 'Persönliches', 'aus', true], ['einkauf', 'Einkäufe', 'aus', 'person'], ['freizeit', 'Freizeit', 'aus', 'person'], ['abos', 'Abonnements', 'aus', 'person'], ['bargeld', 'Bargeld', 'aus', 'person'],
+  ['person', 'Persönliches', 'aus', true], ['einkauf', 'Einkäufe', 'aus', 'person'], ['freizeit', 'Freizeit', 'aus', 'person'], ['abos', 'Abonnements', 'aus', 'person'], ['bargeld', 'Bargeld', 'aus', 'person'], ['privat', 'Privat & TWINT', 'aus', 'person'],
   ['reisen', 'Reisen', 'aus', true],
   [OPEN, 'Nicht zugeordnet', 'aus'], ['anlegen', 'Geld anlegen', 'anlage'], ['pruefung', 'Sparen für die Anwaltsprüfung', 'anlage'], ['umbuchung', 'Eigene Umbuchung', 'neutral'],
 ];
 const START_WORDS = {
   lohn: 'lohn,lohnzahlung,salär,gehalt,salaire',
-  wohnen: 'miete,mietzins,hypothek,hypothekarzins,nebenkosten,ewz,ekz,bkw,serafe',
-  lebensmittel: 'migros,coop,denner,aldi,lidl,volg,spar,bäckerei,metzgerei,alnatura',
-  restaurant: 'restaurant,mcdonald,burger king,starbucks,café,cafe,pizzeria,takeaway,just eat,uber eats,migros restaurant,coop restaurant',
+  wohnen: 'miete,mietzins,hypothek,hypothekarzins,nebenkosten,ewz,ekz,bkw,serafe,elektrizitätswerk,energie wasser bern,iwb,ckw,groupe e,romande energie,energie 360,stadtwerke,gemeindewerke,swisscaution,firstcaution,wincasa,livit,immobilien',
+  lebensmittel: 'avec,markthalle im viadukt,bäckerei kleiner,vohdin,st. jakob beck,st. jakob kafi,bridge zürich,kkiosk,k kiosk,k-kiosk,migros,coop,denner,aldi,lidl,volg,spar,bäckerei,metzgerei,alnatura,migrolino,farmy,topcc,prodega,aligro,reformhaus,käserei,molkerei,hofladen,boulangerie,panetteria,boucherie,macelleria,konditorei,confiserie,sprüngli,läderach,backwerk',
+  restaurant: 'uzh,mensa uzh,kaufleuten,frau gerolds garten,not guilty,chop-stick,chop stick,samigo,fogo zürich,nude zürich,miro coffee,miró,restaurant,mcdonald,burger king,starbucks,café,cafe,pizzeria,takeaway,just eat,uber eats,migros restaurant,coop restaurant,ristorante,trattoria,osteria,brasserie,bistro,gasthof,gasthaus,imbiss,tea room,tea-room,tearoom,steakhouse,pizza,pizzakurier,kebab,kebap,döner,sushi,coffee,caffè,caffe,caffetteria,spettacolo,segafredo,kfc,subway,domino\'s,dominos,dieci,vapiano,tibits,hiltl,holy cow,five guys,brezelkönig,nordsee,negishi,yooji\'s,nooch,rice up,dean & david,eat.ch,smood,too good to go,selecta,autogrill',
   mittag: 'kantine,personalrestaurant,betriebsrestaurant',
-  oev: 'sbb,zvv,bls,postauto',
-  auto: 'mobility,uber,taxi,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt',
+  oev: 'sbb,zvv,bls,postauto,vbz,vbl,tnw,bvb,blt,tpg,bernmobil,ostwind,a-welle,rhb,rhätische bahn,zentralbahn,südostbahn,thurbo,fairtiq,swisspass,swiss pass,halbtax,generalabonnement,publibike',
+  auto: 'mobility,uber,taxi,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt,esso,bp,eni,ruedi rüssel,miniprix,tankomat,easypark,parkingpay,parkuhr,parkplatz,tiefgarage,vignette,autobahnvignette,garage,amag,pneu,touring club',
   /* Gilt nur, falls jemand «ÖV» oder «Auto und Taxi» entfernt. Bei gleicher Länge zählt der frühere Eintrag. */
   verkehr: 'sbb,zvv,bls,postauto,mobility,uber,taxi,parking,parkhaus,tankstelle,shell,avia,socar,tamoil,migrol,agrola,coop pronto,strassenverkehrsamt',
-  gesundheit: 'apotheke,arzt,arztpraxis,zahnarzt,spital,amavita,sunstore,krankenkasse,css,helsana,swica,sanitas,concordia,visana,kpt,assura,sympany,groupe mutuel',
-  versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise',
-  telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile',
-  steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer',
+  gesundheit: 'apotheke,arzt,arztpraxis,zahnarzt,spital,amavita,sunstore,krankenkasse,css,helsana,swica,sanitas,concordia,visana,kpt,assura,sympany,groupe mutuel,toppharm,coop vitality,benu,medbase,drogerie,dropa,pharmacie,farmacia,bahnhofapotheke,physio,physiotherapie,dentalhygiene,augenarzt,hausarzt,ärztekasse,praxis,klinik,kantonsspital,universitätsspital,inselspital,permanence,viollier,unilabs,optiker,fielmann,visilab,mcoptic,kochoptik,atupri,ökk,egk',
+  versicherung: 'versicherung,versicherungen,mobiliar,axa,allianz,helvetia,generali,baloise,vaudoise,smile.direct,smile direct,elvia,zurich insurance,rechtsschutz,protekta,gebäudeversicherung,suva',
+  telekom: 'swisscom,sunrise,salt mobile,wingo,yallo,init7,galaxus mobile,digitec connect,m-budget mobile,migros mobile,coop mobile,aldi mobile,lidl connect,lebara,lycamobile,quickline,upc,iway,green.ch,spusu,talktalk,digital republic',
+  steuern: 'steuer,steuern,steueramt,steuerverwaltung,bundessteuer,quellensteuer,kantonssteuer,staatssteuer,gemeindesteuer',
   /* Netflix und Ähnliches stehen auch bei Freizeit, falls jemand «Abonnements» entfernt. Bei gleicher Länge gilt der frühere Eintrag. */
-  abos: 'netflix,spotify,disney,fitness,activ fitness,basefit,kieser training,apple.com/bill,itunes,icloud,google one,youtube premium,google youtube,amazon prime,prime video,paramount+,sky switzerland,dazn,crunchyroll,deezer,tidal,audible,playstation plus,game pass,patreon,dropbox,microsoft,adobe,canva,openai,chatgpt,anthropic,claude.ai,1password,nordvpn,strava,duolingo,nzz,neue zürcher zeitung,tages-anzeiger,tagesanzeiger,tamedia,republik ag',
-  freizeit: 'netflix,spotify,disney,kino,theater,fitness,museum,steam',
-  reisen: 'hotel,hostel,jugendherberge,camping,airbnb,booking.com,expedia,ebookers,agoda,trivago,hotelplan,kuoni,tui,interrail,eurostar,flixbus,swiss international,swiss air lines,swiss.com,edelweiss air,helvetic airways,easyjet,ryanair,lufthansa,eurowings,wizz air,klm,air france,british airways,austrian airlines',
-  einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city',
+  abos: 'hbomax,hbo max,help.hbomax.com,netflix,spotify,disney,fitness,activ fitness,basefit,kieser training,apple.com/bill,itunes,icloud,google one,youtube premium,google youtube,amazon prime,prime video,paramount+,sky switzerland,dazn,crunchyroll,deezer,tidal,audible,playstation plus,game pass,patreon,dropbox,microsoft,adobe,canva,openai,chatgpt,anthropic,claude.ai,1password,nordvpn,strava,duolingo,nzz,neue zürcher zeitung,tages-anzeiger,tagesanzeiger,tamedia,republik ag,apple services,google storage,linkedin,github,notion,figma,zattoo,teleboy,blue tv,new york times,babbel,headspace,komoot,update fitness,puregym,clever fit,non-stop gym,nonstop gym,let\'s go fitness,holmes place,indigo fitness,urban sports,classpass,gymondo',
+  freizeit: 'kunsthaus zürich,landesmuseum,riffraff,schweizerisches nationalmuseum,netflix,spotify,disney,kino,theater,fitness,museum,steam,pathé,pathe,kitag,blue cinema,arena cinemas,cineplexx,ticketcorner,starticket,eventfrog,eventbrite,see tickets,seetickets,petzi,konzert,opernhaus,schauspielhaus,hallenbad,freibad,schwimmbad,thermalbad,alpamare,wellness,seilbahn,bergbahn,skilift,zoo,tierpark,bowling,minigolf,kletterhalle,kletterzentrum,boulder,europa-park,europapark,playstation,nintendo,epic games,blizzard,swisslos,loterie romande,bibliothek',
+  reisen: 'revolut,hotel,hostel,jugendherberge,camping,airbnb,booking.com,expedia,ebookers,agoda,trivago,hotelplan,kuoni,tui,interrail,eurostar,flixbus,swiss international,swiss air lines,swiss.com,edelweiss air,helvetic airways,easyjet,ryanair,lufthansa,eurowings,wizz air,klm,air france,british airways,austrian airlines,motel,ibis hotel,novotel,hilton,marriott,radisson,b&b hotel,ferienwohnung,reisebüro,globetrotter,getyourguide,tripadvisor,trip.com,trainline,omio,blablacar,sncf,deutsche bahn,db vertrieb,db fernverkehr,trenitalia,renfe,öbb,oebb,eurail,vueling,iberia,turkish airlines,emirates,qatar airways,duty free,dufry,rentalcars,europcar,sixt,hertz rent,avis rent',
+  einkauf: 'digitec,galaxus,amazon,zalando,ikea,manor,h&m,jumbo,interdiscount,media markt,brack,decathlon,ochsner,zara,coop city,globus,jelmoli,loeb ag,otto\'s,ottos,landi,coop bau,bauhaus,hornbach,obi,do it + garden,bau+hobby,micasa,melectronics,sportxx,interio,möbel pfister,pfister ag,conforama,xxxlutz,möbel,livique,lipo,jysk,maisons du monde,flying tiger,muji,uniqlo,c&a,pkz,we fashion,tally weijl,mango,bershka,pull & bear,pull&bear,stradivarius,massimo dutti,new yorker,snipes,foot locker,dosenbach,bata,intersport,sport 2000,transa,bächli bergsport,mammut,nike,adidas,import parfumerie,parfümerie,marionnaud,sephora,the body shop,lush,rituals,orell füssli,orell fuessli,ex libris,exlibris,weltbild,franz carl weber,smyths,lego,apple store,microspot,conrad electronic,steg electronics,fust,nettoshop,ricardo.ch,tutti.ch,anibis,aliexpress,temu,shein,ebay,etsy,asos,about you,aboutyou,bestsecret,best secret,vinted,blumen,fleurop,papeterie,office world,zooplus,qualipet,fressnapf,brockenhaus,brockenstube,swarovski,nespresso,la redoute,die post,post ch,postfiliale',
   bargeld: 'bancomat,bargeldbezug,barbezug,geldautomat',
-  gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr',
+  gebuehren: 'kontoführung,kontoführungsgebühr,gebühr,gebühren,kartengebühr,jahresgebühr,depotgebühr,sollzins',
+  person: 'coiffeur,coiffure,friseur,barbershop,barber shop,hairstyling,kosmetikstudio,nagelstudio,gidor,textilreinigung',
   anlegen: 'anlagekonto,kontoübertrag anlagekonto,anlagesparplan,fondssparplan,fondskauf,wertschriftenkauf,raiffeisen rio,swissquote,saxo bank,true wealth,truewealth,selma finance,findependent,inyova,degiro,interactive brokers',
   pruefung: 'sparen anwaltsprüfung,sparen für die anwaltsprüfung,sparplan anwaltsprüfung,sparkonto anwaltsprüfung',
   umbuchung: 'kontoübertrag,eigenübertrag,übertrag eigenes konto',
@@ -39,7 +40,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 9;                                         // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien
+const DATA_V = 10;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -58,8 +59,8 @@ function addTx(list, incoming) {
   }
   return list;
 }
-/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6, die Oberkategorien und die Unterkategorien von «Mobilität» mit Fassung 9. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
-const TOPS = ['fix', 'essen', 'verkehr', 'person'], SUBS = ['mittag', 'oev', 'auto', 'arbeitsweg'];
+/* «Reisen» und «Geld anlegen» kamen mit Fassung 4 dazu, «Abonnements» mit Fassung 5, «Sparen für die Anwaltsprüfung» mit Fassung 6, die Oberkategorien und die Unterkategorien von «Mobilität» mit Fassung 9, «Privat & TWINT» mit Fassung 10. Wer schon eine eigene Kategorie mit diesem Namen hat, behält sie. */
+const TOPS = ['fix', 'essen', 'verkehr', 'person'], SUBS = ['mittag', 'oev', 'auto', 'arbeitsweg', 'privat'];
 const NEW_CATS = ['reisen', 'anlegen', 'abos', 'pruefung', ...TOPS, ...SUBS].map(id => { const [, n, k] = START_CATS.find(c => c[0] === id); return { id, n, k, b: 0 }; });
 const ALIAS = { abos: ['abos', 'abo', 'abonnemente'], oev: ['oev', 'öffentlicher verkehr'], auto: ['auto', 'taxi'], mittag: ['mittagessen'] };
 function ownCat(cats, id) {
@@ -67,7 +68,12 @@ function ownCat(cats, id) {
   if (same || !d || TOPS.includes(id)) return same;
   return cats.find(c => (SUBS.includes(id) ? c.k === 'aus' && !c.top : c.k !== 'ein') && [d.n.toLowerCase(), ...(ALIAS[id] || [])].includes(c.n.trim().toLowerCase()));
 }
-function withNewCats(cats, v) { const all = withOldCats(cats, v); return v < 9 ? withTops(all) : all; }
+function withNewCats(cats, v) { const all = withOldCats(cats, v); return v < 9 ? withTops(all) : v < 10 ? withPrivat(all) : all; }
+function withPrivat(cats) {
+  if (ownCat(cats, 'privat')) return cats;
+  const out = [...cats]; out.splice(out.findIndex(c => c.id === OPEN), 0, { ...NEW_CATS.find(c => c.id === 'privat'), ...(cats.some(c => c.id === 'person' && c.top) ? { p: 'person' } : {}) });
+  return out;
+}
 /* Umstieg auf Fassung 9: Die Startkategorien erhalten ihre Oberkategorie, eigene bleiben ohne, bis man sie selbst einordnet. */
 function withTops(cats) {
   const out = cats.map(c => c.id === 'verkehr' && c.n === 'Verkehr' ? { ...c, n: 'Mobilität' } : { ...c });
@@ -333,24 +339,51 @@ function dropDoubles(s, sets) {
 
 /* ---------- Kategorien ---------- */
 const reCache = new Map();
+/* «Bäckerei», «BAECKEREI» und «Backerei» sollen gleich gelten: Kartentexte kommen oft ohne Umlaute und Akzente. Beide Seiten werden gleich vereinfacht. */
+const flats = new Map();
+function flat(s) {
+  let f = flats.get(s);
+  if (f === undefined) { if (flats.size > 60000) flats.clear(); flats.set(s, f = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/([aou])e/g, '$1')); }
+  return f;
+}
 function hasWord(text, w) {
   let re = reCache.get(w);
   if (!re) {
-    const e = w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const e = flat(w.toLowerCase()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     re = new RegExp('(^|[^\\p{L}\\p{N}])' + e + (w.length <= 5 ? '(?![\\p{L}\\p{N}])' : ''), 'u');
     reCache.set(w, re);
   }
-  return re.test(text);
+  return re.test(flat(text));
 }
+/* Welche bekannten Namen in einem Text stehen, ändert sich nie. Gemerkt, weil jede Ansicht alle Buchungen durchgeht. */
+const wordHits = new Map();
+/* Bekannte Namen nach ihren ersten zwei Zeichen: Geprüft wird nur, was an einem Wortanfang im Text überhaupt passen kann. */
+let wordHeads = null;
+function wordsIn(low) {
+  if (!wordHeads) { wordHeads = new Map(); WORDS.forEach((x, i) => { const h = flat(x.w).slice(0, 2); wordHeads.get(h)?.push(i) || wordHeads.set(h, [i]); }); }
+  const f = flat(low), heads = new Set();
+  for (let i = 0; i < f.length; i++) if (!i || !/[\p{L}\p{N}]/u.test(f[i - 1])) heads.add(f.slice(i, i + 2));
+  return [...heads].flatMap(h => wordHeads.get(h) || []).sort((a, b) => a - b).map(i => WORDS[i]).filter(x => hasWord(low, x.w));
+}
+function knownWords(low) {
+  let l = wordHits.get(low);
+  if (!l) { if (wordHits.size > 30000) wordHits.clear(); wordHits.set(low, l = wordsIn(low)); }
+  return l;
+}
+/* Reihenfolge: von Hand gewählt, eigene Regeln, bekannte Namen, Regeln von Claude (ki), dann das Verzeichnis und zuletzt, ob die Zahlung privat aussieht. Was weiter hinten steht, füllt nur Lücken und überschreibt nie etwas. */
+function ruleOf(s, t, get) {
+  const low = t.t.toLowerCase(), best = list => list.filter(r => get(r.c)).sort((a, b) => b.w.length - a.w.length)[0], own = ki => best(s.rules.filter(r => !!r.ki === ki && hasWord(low, r.w)));
+  const known = knownWords(low);
+  return own(false) || (t.a > 0 && best(known.filter(x => x.c === 'lohn'))) || best(t.a > 0 ? known : known.filter(x => x.c !== 'lohn')) || own(true) || (t.a < 0 && best([{ w: '', c: dirCat(t.t) }]));
+}
+const catGet = s => id => s.cats.find(c => c.id === id) || ownCat(s.cats, id);
 function catOf(s, t) {
-  const get = id => s.cats.find(c => c.id === id) || ownCat(s.cats, id);
+  const get = catGet(s);
   if (t.c && get(t.c)) return get(t.c);
-  const low = t.t.toLowerCase();
-  const pick = list => list.filter(r => get(r.c) && hasWord(low, r.w)).sort((a, b) => b.w.length - a.w.length)[0];
-  let r = pick(s.rules);
-  if (!r) r = t.a > 0 ? pick(WORDS.filter(x => x.c === 'lohn')) || pick(WORDS) : pick(WORDS.filter(x => x.c !== 'lohn'));
-  return (r && get(r.c)) || (t.a > 0 && get('ein')) || get(OPEN);
+  const r = ruleOf(s, t, get);
+  return (r && get(r.c)) || (isPrivate(t) && get('privat')) || (t.a > 0 && get('ein')) || get(OPEN);
 }
+const byClaude = (s, t) => { if (!s.rules.some(r => r.ki)) return false; const get = catGet(s); return !(t.c && get(t.c)) && !!ruleOf(s, t, get)?.ki; };
 /* inn, out, inv und rest folgen genau den Buchungen. by enthält zusätzlich, was die Reisen zwischen den Kategorien verschieben:
    est = geschätzter Alltag je Kategorie, minus = so viel weniger zählt bei «Reisen», shift = Unterschied zu out, wenn eine Reise in einem anderen Monat bezahlt wurde */
 function sums(s, month, trips = tripInfo(s)) {
@@ -367,6 +400,8 @@ function sums(s, month, trips = tripInfo(s)) {
 }
 const FILLER = /^(einkauf|kartenzahlung|zahlung|debitkarte|kreditkarte|karte|e-banking|auftrag|dauerauftrag|gutschrift|belastung|lastschrift|vergütung|twint|maestro|visa|mastercard|debit|zu|gunsten|an|von|vom|nr\.?|chf|mobile|ebill|online|ag|gmbh|sa)$/i;
 function guessWord(text) {
+  const who = personOf(text)?.w; if (who) return who;
+  const name = merchantName(text).split(' ').slice(0, 2).join(' '); if (name) return name;
   const words = [];
   for (const w of text.split(/[\s,;]+/)) {
     if (/\d/.test(w) || FILLER.test(w) || !/\p{L}/u.test(w)) { if (words.length) break; continue; }
@@ -726,7 +761,7 @@ function places(tx) {
 
 /* ---------- Speicher: nur dieser Browser auf diesem Gerät ---------- */
 function checkState(o) {
-  const str = x => typeof x === 'string', ok = o && [1, 2, 3, 4, 5, 6, 7, 8, 9].includes(o.v) && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
+  const str = x => typeof x === 'string', ok = o && Number.isInteger(o.v) && o.v >= 1 && o.v <= DATA_V && Array.isArray(o.tx) && Array.isArray(o.cats) && Array.isArray(o.rules) &&
     o.tx.every(t => t && /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(t.d) && str(t.t) && Number.isSafeInteger(t.a)) &&
     o.cats.every(c => c && str(c.id) && str(c.n) && ['ein', 'aus', 'anlage', 'neutral'].includes(c.k) && Number.isSafeInteger(c.b)) &&
     o.rules.every(r => r && str(r.w) && r.w.trim() && str(r.c)) && o.cats.some(c => c.id === OPEN);
@@ -742,9 +777,10 @@ function checkState(o) {
   const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
   return { v: DATA_V, tx, trips, home, ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
-    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c })), imports,
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => ({ w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}) })), imports,
     cats: cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v)) };
 }
+let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
 let afterSave = null;                                     // Abgleich, nur in der Web-App
 let S = emptyState(), demo = false, broken = false, error = '';
 let lastRaw = null;                                       // zuletzt gelesener oder geschriebener Stand, um Änderungen aus anderen Fenstern zu erkennen

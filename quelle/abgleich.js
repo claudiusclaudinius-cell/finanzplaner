@@ -91,6 +91,8 @@ function baseFor9(base, mine) {
   for (const { id, top, p } of cleanTops(withTops(cats))) if (top || p) out['o:' + id] = textHash(JSON.stringify(top || p));
   return out;
 }
+/* Dasselbe für Fassung 10 und «Privat & TWINT» */
+const baseFor10 = (base, mine) => mine.get('o:privat') === '"person"' ? { 'o:privat': textHash('"person"'), ...base } : base;
 /* base = Stand beim letzten Abgleich. Eine Änderung gewinnt gegen eine Löschung. Ändern beide denselben Eintrag, gilt dieses Gerät, beim ersten Verbinden der Server. */
 function merge(base, mine, theirs, first) {
   if (!first && same(mine, base)) return theirs;
@@ -103,6 +105,7 @@ function merge(base, mine, theirs, first) {
     if (first && !theirs.has(k) && std.get(k) === v && (k[0] === 'o' ? theirs.has('c:' + k.slice(2)) || !used.has(k.slice(2)) : k[0] === 'c' && !used.has(k.slice(2)))) continue;
     const w = theirs.get(k), b = base[k];
     if (v === w || w === undefined) { if (w !== undefined || b === undefined || textHash(v) !== b) out.set(k, v); }
+    else if (first && k[0] === 't' && !JSON.parse(w).c && JSON.parse(v).c) out.set(k, v);          // hier von Hand zugeordnet, dort noch offen: nicht verlieren
     else out.set(k, first || (b !== undefined && textHash(v) === b) ? w : v);
   }
   for (const [k, w] of theirs) if (!mine.has(k) && (base[k] === undefined || textHash(w) !== base[k])) out.set(k, w);
@@ -132,7 +135,7 @@ async function syncRound() {
       const theirs = readRemote(await unseal(k, r.data));
       while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
       refresh(); if (!(c = syncCfg())) return;
-      const mine = flatten(S); takeState(merge(c.v >= 9 ? c.base : baseFor9(c.base, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
+      const mine = flatten(S); takeState(merge(c.v >= 10 ? c.base : c.v === 9 ? baseFor10(c.base, mine) : baseFor9(c.base, mine), mine, theirs)); c = { ...c, v: DATA_V, base: marks(theirs), version: r.version }; setCfg(c); render();
     }
     refresh(); const now = flatten(S);
     if (same(now, c.base)) { setCfg({ ...c, at: Date.now() }); return; }

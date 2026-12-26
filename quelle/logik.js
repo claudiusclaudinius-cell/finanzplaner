@@ -615,12 +615,12 @@ const LEARN_PASS = { id: 'leben-zvv', n: 'ZVV-Abo, 3 Zonen', a: 10500, r: 1 };
 const isMobility = (s, id) => [id, s.cats.find(c => c.id === id)?.p].some(x => ['verkehr', 'oev', 'arbeitsweg'].includes(x));
 /* Fahrkosten der Arbeitszeit: alles unter Arbeitsweg und jedes ÖV-Abo, auch ein grosser Jahresbetrag unter «ÖV». Halbtax, Billette und Abos anderer Art bleiben. */
 const isCommute = (s, i) => i.n === 'Arbeitsweg' || (isMobility(s, i.c) && !/halbtax|billet|ticket|mobility|velo|bike|parkplatz/i.test(i.n) && (i.c === 'arbeitsweg' || (i.c === 'oev' && i.r === 12 && i.a >= 50000) || /zvv|netzpass|zonen|abo(?!ut)|\bga\b/i.test(i.n)));
-/* Monatliche Lebenskosten aus der Jahresplanung: ohne Steuern und Umzug. Gegessen wird auch in der Lernzeit, statt des Arbeitswegs zählt LEARN_PASS.
+/* Monatliche Lebenskosten aus der Jahresplanung: ohne Steuern, Umzug und Mittagessen bei der Arbeit (steckt schon in Lebensmittel und Restaurant). Statt des Arbeitswegs zählt LEARN_PASS.
    Ein dort schon angepasster Betrag bleibt. */
 function livingCosts(s, y) {
-  const by = new Map(), skip = ['Mietkaution', 'Umzug und Einrichtung'], pass = s.exam?.items.find(i => i.id === LEARN_PASS.id);
+  const by = new Map(), skip = [...JOB_ITEMS, 'Mietkaution', 'Umzug und Einrichtung'], pass = s.exam?.items.find(i => i.id === LEARN_PASS.id);
   for (const i of s.plans[y].items) if (i.a > 0 && i.c !== 'steuern' && !skip.includes(i.n) && !isCommute(s, i) && s.cats.find(c => c.id === i.c).k === 'aus' && (i.r === 12 || i.e === 12)) by.set(i.c, (by.get(i.c) || 0) + i.a / i.r);
-  return [...s.cats.filter(c => by.has(c.id)).map(c => ({ id: 'leben-' + c.id, n: c.id === OPEN ? 'Übriges' : c.id === 'mittag' ? 'Mittagessen' : c.n, a: Math.ceil(by.get(c.id) / 500) * 500, r: 1 })), { ...(pass || LEARN_PASS) }];
+  return [...s.cats.filter(c => by.has(c.id)).map(c => ({ id: 'leben-' + c.id, n: c.id === OPEN ? 'Übriges' : c.n, a: Math.ceil(by.get(c.id) / 500) * 500, r: 1 })), { ...(pass || LEARN_PASS) }];
 }
 function newExam(s, now = thisMonth()) {
   const jobs = Object.entries(s.plans).flatMap(([y, p]) => p.items.filter(i => i.c === 'lohn' && i.a > 0).map(i => y + '-' + String(i.m).padStart(2, '0'))).filter(m => m >= now).sort();

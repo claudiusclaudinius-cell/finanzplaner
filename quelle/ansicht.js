@@ -186,6 +186,8 @@ function catGroups(kinds, use = () => true) {
   for (const k of ['ein', 'anlage', 'neutral']) if (kinds.includes(k)) { const l = S.cats.filter(c => c.k === k).map(one); if (kinds.length > 1) put('k:' + k, KINDS[k], l); else for (const x of l) put(x[0].id, x[0].n, [x]); }
   return out;
 }
+/* Ausgaben als Karten: immer unter der Oberkategorie, auch wenn nur eine Unterkategorie vorkommt. sub = hat Unterkategorien zum Aufklappen */
+const catTree = use => catGroups(['aus'], use).map(g => { const up = g.list.length === 1 && parentOf(S, g.list[0][0]); return up ? { ...g, id: 'g:' + up.id, n: up.n, sub: true } : { ...g, sub: g.list.length > 1 }; });
 const inCat = (key, c) => key.startsWith('g:') ? c.id === key.slice(2) || c.p === key.slice(2) : key.startsWith('k:') ? c.k === key.slice(2) : c.id === key;
 const catName = key => key.startsWith('k:') ? KINDS[key.slice(2)] : S.cats.find(c => c.id === key.replace(/^g:/, ''))?.n;
 /* Zuerst die Oberkategorie antippen, dann die Unterkategorie */
@@ -471,7 +473,7 @@ function jobCard(p, T, cat, y) {
 function planOverview({ y, p, rows, T, taxes, rest, inv, cat }) {
   const low = rows.reduce((a, b) => b.free < a.free ? b : a), max = Math.max(1, ...rows.map(r => r.free)), irregular = p.items.filter(i => cat(i.c).k === 'aus' && i.r !== 1 && !(taxes && i.c === 'steuern')).reduce((n, i) => n + yearSum(i), 0);
   return [low.free < 0 && h('section', { 'data-k': 'low' }, noteCard('low', h('p', { class: 'warn' }, `Ende ${MONTHS[low.m - 1]} fehlen ${chf(-low.free)}${taxes ? ', nach Abzug der Steuerrückstellung' : ''}.`), h('p', { class: 'side' }, 'Das ist der tiefste Stand im Jahr.'))),
-    jobCard(p, T, cat, y), h('div', {}, status('plan')),
+    jobCard(p, T, cat, y), h('div', {}, status('plan')), planSpendCards(y, T),
     h('section', { 'data-k': 'basis' }, h('h2', {}, 'Grundlagen'), h('div', { class: 'list' },
       fold('p-start', 0, line(`Kontostand am 1. Januar`, chf(p.start)), () => [amountField('pstart', `Kontostand am 1. Januar ${y}`, p.start, n => { p.start = n; }, true)]),
       !p.goal ? goCard('p-sparplan', 1, [line('Sparplan', S.exam?.rate ? chf(S.exam.rate) : 'Noch keiner'), h('span', { class: 'side' }, S.exam?.rate && !planSum(p, id => id === examCat(S)?.id) ? 'pro Monat, noch nicht in dieser Planung' : S.exam?.rate ? `Anwaltsprüfung ${chf(planSum(p, id => id === examCat(S)?.id))}, anlegen ${chf(planSum(p, id => isInvest(S, id)))} in diesem Jahr` : 'für die Anwaltsprüfung')], { tab: 'pruefung', exam: 'stand' }) : fold('p-goal', 1, [line('Sparziel', p.goal ? chf(p.goal) : 'Noch keines'), p.goal > 0 && [bar(rest / p.goal, false, 'Anteil des Sparziels'), rest >= p.goal ? h('span', { class: 'side' }, `Geht auf, ${chf(rest - p.goal)} mehr als nötig`) : h('span', { class: 'warn' }, `Es fehlen ${chf(p.goal - rest)}, das sind ${chf(Math.ceil((p.goal - rest) / 12))} pro Monat`), inv > 0 && [h('br'), h('span', { class: 'side' }, `${chf(inv)} zum Zurücklegen sind mitgezählt`)]]], () => [amountField('pgoal', `Sparziel für ${y}`, p.goal, n => { p.goal = n; })]),
@@ -484,13 +486,26 @@ function planOverview({ y, p, rows, T, taxes, rest, inv, cat }) {
       pairs(p.items.filter(i => due(i, r.m)).sort((a, b) => due(b, r.m) - due(a, r.m)).map(i => [i.n || cat(i.c).n, exact(cat(i.c).k === 'ein' ? due(i, r.m) : -due(i, r.m))]))])))),
     h('section', { 'data-k': 'weg' }, sure('plan-weg', `Planung ${y} löschen`, `Planung ${y} mit allen Posten löschen? Deine Buchungen bleiben erhalten.`, 'Löschen', () => { delete S.plans[y]; save(); go({}); }))];
 }
+/* Wofür wie viel geplant ist: Oberkategorie, darin Unterkategorien, darin die Posten */
+const rhythmText = i => i.r === 12 ? `einmal, im ${MONTHS[i.m - 1]}` : RHYTHM.find(r => r[0] === i.r)[1] + (i.m > 1 || i.e < 12 ? `, ${MONTHS[i.m - 1]} bis ${MONTHS[i.e - 1]}` : '');
+function planSpendCards(y, T) {
+  const x = planSpend(S, y), per = a => chf(Math.round(a / x.months)), sum = l => l.reduce((n, [c]) => n + x.sum(c), 0), toItems = id => { go({ part: 'posten', open: id ? 'i-' + id : '' }); $k(id ? 'h-i-' + id : 'g-aus')?.scrollIntoView({ block: 'center' }); };
+  const groups = catTree(c => x.sum(c) > 0).map(g => ({ ...g, a: sum(g.list) })).sort((p, q) => q.a - p.a), max = Math.max(1, ...groups.map(g => g.a));
+  const head = (n, a) => [line(n, per(a)), bar(a / max, false, 'Anteil im Vergleich zur grössten Kategorie'), h('span', { class: 'side' }, `${Math.round(a / x.out * 100) || 'unter 1'} %, ${chf(a)} im Jahr`)];
+  const detail = c => [pairs(x.items(c).map(({ i, a }) => [[i.n || c.n, h('br'), h('span', { class: 'side' }, rhythmText(i))], i.r === 1 || i.r === 12 ? chf(i.a) : [chf(i.a), h('br'), h('span', { class: 'side' }, `${chf(a)} im Jahr`)]])), plainBtn('ps-edit-' + c.id, 'Posten bearbeiten', () => toItems(x.items(c)[0].i.id), 'link')];
+  return h('section', { 'data-k': 'geplant' }, h('h2', {}, 'Geplante Ausgaben'), !groups.length ? h('p', {}, 'Noch keine Beträge eingetragen.') : [
+      h('div', { class: 'card pad in' }, pairs([['Im Schnitt pro Monat', per(x.out), 'sum'], ['Im Jahr', chf(x.out)], T.a > 0 && ['Dazu für Steuern pro Monat', chf(T.a)]])),
+      h('div', { class: 'list', style: 'margin-top:10px' }, groups.map((g, i) => fold('ps-' + g.id, i + 1, head(g.id === OPEN ? 'Übriges' : g.n || catName(g.id), g.a), () => !g.sub ? detail(g.list[0][0])
+        : h('div', { class: 'card group' }, [...g.list].sort((p, q) => x.sum(q[0]) - x.sum(p[0])).map(([c, n]) => fold('pk-' + c.id, 0, head(n, x.sum(c)), () => detail(c), true))))))],
+    x.open > 0 && h('p', { class: 'side', style: 'margin-top:14px' }, `${many(x.open, 'Posten', 'Posten')} noch ohne Betrag. `, plainBtn('ps-offen', 'Ergänzen', () => toItems(S.plans[y].items.find(i => !i.a && S.cats.find(c => c.id === i.c).k === 'aus').id), 'link')));
+}
 function planItems({ y, p, T, cat }) {
   const { months, by: hints } = planHints(S, y), open = p.items.filter(i => !i.a && hints.has(i.id)), span = months.length ? monthSpan(months[0], months.at(-1)) : '';
   const group = (k, title, first, text) => {
     const list = p.items.filter(i => cat(i.c).k === k), cats = catList([k]), sorted = k !== 'aus' ? [{ n: '', list }] : catGroups(['aus']).map(g => ({ n: g.list.length > 1 || g.list[0][0].top || g.id === OPEN ? g.n : 'Ohne Oberkategorie', list: list.filter(i => g.list.some(([c]) => c.id === i.c)) })).filter(g => g.list.length);
     if (!cats.length) return null;
     return h('section', { 'data-k': 'g-' + k }, h('h2', {}, title), text && h('p', { class: 'side' }, text), sorted.map(({ n: head, list }) => [head && h('h3', {}, head), h('div', { class: 'list', 'data-k': `pl-${k}-${head}` }, list.map((i, n) => {
-      const id = 'i-' + i.id, when = i.r === 12 ? `einmal, im ${MONTHS[i.m - 1]}` : RHYTHM.find(r => r[0] === i.r)[1] + (i.m > 1 || i.e < 12 ? `, ${MONTHS[i.m - 1]} bis ${MONTHS[i.e - 1]}` : '');
+      const id = 'i-' + i.id, when = rhythmText(i);
       return fold(id, n, [line(i.n || 'Neuer Posten', i.a ? chf(i.a) : hints.has(i.id) ? h('span', { class: 'side' }, 'Vorschlag ' + chf(hints.get(i.id))) : 'Betrag fehlt'), h('span', { class: 'side' }, when)], () => [
         h('div', { class: 'fields' }, field('pn-' + i.id, 'Bezeichnung', i.n, v => { i.n = tidy(v); }), amountField('pa-' + i.id, 'Betrag', i.a, v => { i.a = v; }, false, hints.get(i.id)),
           pick('pr-' + i.id, 'Wie oft', i.r, RHYTHM, v => { i.r = +v; if (i.e < i.m) i.e = 12; }), pick('pm-' + i.id, i.r === 12 ? 'Fällig im' : 'Ab', i.m, MON, v => { i.m = +v; if (i.e < i.m) i.e = 12; }), i.r !== 12 && pick('pe-' + i.id, 'Bis', i.e, MON.slice(i.m - 1), v => { i.e = +v; }),

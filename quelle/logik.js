@@ -470,6 +470,17 @@ function planMonths(s, y) {
     return { m: x + 1, ...sum, bal, tax, free: bal - tax };
   });
 }
+/* Geplante Ausgaben eines Jahres je Kategorie, mit den Posten dazu. open = Posten ohne Betrag. Monate vor dem Beginn der Planung zählen nicht. */
+function planSpend(s, y) {
+  const kind = new Map(s.cats.map(c => [c.id, c.k])), by = new Map(), months = 12; let out = 0, open = 0;
+  for (const i of s.plans[y].items) {
+    if (kind.get(i.c) !== 'aus') continue;
+    const a = yearSum(i); if (!i.a) open++; if (!a) continue;
+    const o = by.get(i.c) || { a: 0, items: [] }; o.a += a; o.items.push({ i, a }); by.set(i.c, o); out += a;
+  }
+  for (const o of by.values()) o.items.sort((p, q) => q.a - p.a);
+  return { out, open, months, sum: c => by.get(c.id)?.a || 0, items: c => by.get(c.id)?.items || [] };
+}
 /* Geplanter Betrag je Kategorie für einen Monat, oder null, wenn es für das Jahr keinen Plan gibt */
 function planBudget(s, month) {
   const y = month.slice(0, 4); if (!hasPlan(s, y)) return null;

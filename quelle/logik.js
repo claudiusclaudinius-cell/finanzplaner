@@ -516,6 +516,24 @@ function planGaps(s, y) {
     return { id: c.id, n: c.id === OPEN ? 'Übriges' : c.n, now, a, put: used.length > 1 ? null : () => { if (!i) p.items.push({ id: uid(), n: c.id === OPEN ? 'Übriges' : c.n, c: c.id, a, r: 1, m: 1, e: 12 }); else Object.assign(i, monthly ? { a } : { a, r: 1, m: 1, e: 12 }); } };
   }).filter(g => refFar(g.now, g.a));
 }
+/* Schnitt pro Monat aus dem Referenzzeitraum als Vorschlag für die Beträge der Planung: { months, by: Posten → Betrag }. Er wird nie von selbst eingetragen.
+   Dabei sind der Alltag und laufende Fixkosten. Wohnen und Steuern fehlen, weil sie mit Stelle und eigener Wohnung anders werden, Reisen wegen der wenigen Monate.
+   Je Kategorie gibt es höchstens einen Vorschlag: für den einzigen Posten mit Betrag, sonst für den ersten leeren. */
+const NO_HINT = ['fix', 'wohnen', 'steuern'];
+function planHints(s, y) {
+  const p = s.plans[y], months = refMonths(s), by = new Map(), sum = new Map(); if (!months.length || y + '-12' <= refOf(s).to) return { months: [], by };
+  const own = c => p.items.filter(i => i.c === c.id && !JOB_ITEMS.includes(i.n)), used = c => own(c).filter(i => i.a > 0), trips = tripInfo(s), per = months.map(m => sums(s, m, trips));
+  for (const c of s.cats) {
+    if (c.k !== 'aus' || c === travelCat(s) || NO_HINT.includes(c.id)) continue;
+    const a = per.reduce((n, x) => n - x.by.get(c.id), 0) / months.length, up = parentOf(s, c), to = up && !NO_HINT.includes(up.id) && !used(c).length && (used(up).length || (!own(c).length && own(up).length)) ? up : c;
+    sum.set(to, (sum.get(to) || 0) + a);
+  }
+  for (const [c, a] of sum) {
+    const l = used(c), i = l.length ? (l.length === 1 ? l[0] : null) : own(c).find(z => z.r === 1) || own(c)[0], v = Math.round(a / 500) * 500;
+    if (i && v > 0 && (i.r === 1 || !isFixed(c))) by.set(i.id, v * i.r);
+  }
+  return { months, by };
+}
 function examGaps(s) {
   const by = new Map();
   for (const { c, a } of refDaily(s).rows) { const find = id => s.exam.items.find(i => i.r === 1 && i.id === id), i = find('leben-' + c.id) || (c.p && find('leben-' + c.p)) || find('leben-alltag'); if (i) by.set(i, (by.get(i) || 0) + a); }
@@ -782,12 +800,6 @@ function review(s, scope, key, tag = new Map()) {
   const worse = rows.filter(over).sort((p, q) => q.diff - p.diff), better = done ? rows.filter(r => r.yard && -r.diff >= min && -r.diff >= r.yard * 0.1).sort((p, q) => p.diff - q.diff) : [];
   return { scope, key, a, b, done, till, min, rows, spentOf: c => all(now, [c]), estOf: c => now.est.get(c.id) || 0, txOf: c => now.by.get(c.id) || [], worse, better, spent, frame, comparable, diff: spent - frame, fixed: now.fixed, n: now.n, away: now.away, loose: now.loose, split: !!trips,
     trips: (trips?.list || []).filter(x => (x.t.from <= b && x.t.to >= a) || x.tx.some(t => t.d >= a && t.d <= b)), refs: refs.length, ref: byRef ? { from: fixed[0].k, to: fixed.at(-1).k, inside: fixed[0].k < key && key < fixed.at(-1).k } : null, budgets: rows.some(r => r.set), usuals: rows.some(r => !r.set && r.yard !== null) };
-}
-/* Letzter vollständig importierter Monat oder letzte vollständige Woche */
-function lastDone(s, scope, tag) {
-  const till = dataTill(s); if (!till) return null;
-  for (let i = 0, k = scope === 'woche' ? weekOf(till) : till.slice(0, 7); i < 4; i++, k = shiftSpan(scope, k, -1)) { const r = review(s, scope, k, tag); if (r.done && r.n) return r; }
-  return null;
 }
 /* Woran lag es? Eine grosse Buchung, öfter als sonst oder teurer als sonst */
 function cause(r) {

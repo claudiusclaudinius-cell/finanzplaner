@@ -20,7 +20,7 @@ A.deepEqual(await p.evaluate(()=>[S.rules.map(r=>r.w).sort(),S.tx.map(t=>catOf(S
 // Nachname allein trifft kein Geschäft, zurück heisst Regel weg, von Hand gewählt geht vor
 A.deepEqual(await p.evaluate(()=>{const f=n=>people(S).find(o=>o.n===n);setPerson(S,f('Huber'),'freizeit');const r=[catOf(S,S.tx[3]).id,catOf(S,S.tx[4]).id];S.tx[0].c='reisen';setPerson(S,f('Max Muster'),'privat');r.push(catOf(S,S.tx[0]).id,catOf(S,S.tx[1]).id,S.rules.length);return r}),['freizeit','offen','reisen','privat',1]);
 // Mehr zurück als bezahlt: Rückblick und Ansichten bleiben heil
-await p.evaluate(()=>{addTx(S.tx,[{d:'2026-11-05',t:'TWINT Gutschrift Max Muster',a:9000},{d:'2026-11-06',t:'Migros',a:-100}]);save();for(const tab of ['start','monat','pruefung','planung','buchungen','reisen','verlauf','vermoegen','einstellungen'])go({tab,month:'2026-11',scope:'monat'})});await w();
+await p.evaluate(()=>{addTx(S.tx,[{d:'2026-11-05',t:'TWINT Gutschrift Max Muster',a:9000},{d:'2026-11-06',t:'Migros',a:-100}]);save();for(const tab of ['start','monat','pruefung','planung','buchungen','reisen','vermoegen','einstellungen'])go({tab,month:'2026-11',scope:'monat'})});await w();
 // Claude bekommt keine Personen
 A.deepEqual(await p.evaluate(()=>openNames(S).filter(x=>x.send).map(x=>x.n)),['Huber Fantasia GmbH']);
 const ms=await p.evaluate(()=>{const s=emptyState();addTx(s.tx,Array.from({length:4000},(_,i)=>({d:'2026-11-05',t:'TWINT Zahlung an Person'+i+' Muster',a:-100-i})));const a=performance.now();s.tx.forEach(t=>catOf(s,t));people(s);return Math.round(performance.now()-a)});A(ms<2500,ms);

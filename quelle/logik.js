@@ -40,7 +40,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 10;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT
+const DATA_V = 11;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -541,7 +541,20 @@ const newJob = (net, from, extra, y, day = 1) => [...(day > 1 ? [firstPay(net, y
 
 /* ---------- Anwaltsprüfung: Bedarf für die Lernzeit, Sparplan bis dahin, Umsetzung Monat für Monat ----------
    s.exam: from = erster Sparmonat, learn = erster Lernmonat, exam = Prüfungsmonat, back = erster Monat mit vollem Lohn, have = am Anfang von «from» schon gespart,
-   rate = Sparrate pro Monat, pay = Nettolohn pro Monat in der Lernzeit, own = liegt auf eigenem Konto, items = Kosten (r 1: jeden Lernmonat, 0: einmal), log = von Hand eingetragene Beträge je Monat */
+   rate = Sparrate pro Monat, pay = Nettolohn pro Monat in der Lernzeit, own = liegt auf eigenem Konto, items = Kosten (r 1: jeden Lernmonat, 0: einmal), log = von Hand eingetragene Beträge je Monat
+   flow = Ablauf in Abschnitten, je in Monaten: a = lernen bis zur schriftlichen Prüfung, w = arbeiten bis zum Resultat, b = lernen bis zur mündlichen Prüfung, z = danach bis zum ersten Lohn.
+   Mit flow ergeben sich exam (mündliche Prüfung) und back daraus. keep = was in der Arbeitszeit w pro Monat zurückgelegt wird, die Lebenskosten deckt dann der Lohn.
+   Sparpläne aus Fassung 10 haben kein flow und rechnen wie bisher mit einer einzigen Lernzeit. */
+const FLOW = { a: 6, w: 3, b: 6, z: 0 }, FLOW_MAX = 24, FLOW_START = '2028-05', EXAM_FEE = 300000;
+const flowDates = (learn, f) => ({ exam: shiftMonth(learn, f.a + f.w + f.b - 1), back: shiftMonth(learn, f.a + f.w + f.b + f.z) });
+const writtenExam = e => shiftMonth(e.learn, e.flow.a - 1);
+const isWork = (e, m) => !!e.flow && m > writtenExam(e) && m <= shiftMonth(e.learn, e.flow.a + e.flow.w - 1);
+const setFlow = (e, f, learn = e.learn) => Object.assign(e, { learn, flow: { ...e.flow, ...f } }, flowDates(learn, { ...e.flow, ...f }));
+/* Bestehenden Sparplan auf den Ablauf in Zürich umstellen. Kosten, Sparrate, Anfangsbetrag und Einträge bleiben. */
+function useFlow(e) {
+  setFlow(e, FLOW, e.from < FLOW_START ? FLOW_START : e.learn); e.keep ??= 0;
+  const fee = e.items.find(i => i.id === 'gebuehr'); if (fee && !fee.a) fee.a = EXAM_FEE;
+}
 const examCat = s => ownCat(s.cats, 'pruefung');
 const monthNo = m => +m.slice(0, 4) * 12 + +m.slice(5), gapOf = (a, b) => monthNo(b) - monthNo(a);
 const EXAM_COSTS = [['leben-wohnen', 'Wohnen', 1], ['leben-lebensmittel', 'Lebensmittel', 1], ['leben-gesundheit', 'Krankenkasse und Gesundheit', 1], ['leben-alltag', 'Übriger Alltag', 1], ['unfall', 'Unfalldeckung der Krankenkasse', 1],
@@ -555,9 +568,9 @@ function livingCosts(s, y) {
 }
 function newExam(s, now = thisMonth()) {
   const jobs = Object.entries(s.plans).flatMap(([y, p]) => p.items.filter(i => i.c === 'lohn' && i.a > 0).map(i => y + '-' + String(i.m).padStart(2, '0'))).filter(m => m >= now).sort();
-  const from = jobs[0] || now, learn = shiftMonth(from, 12), y = latestPlan(s), living = y ? livingCosts(s, y) : [];
-  return { from, learn, exam: shiftMonth(learn, 3), back: shiftMonth(learn, 5), have: 0, rate: 0, pay: 0, own: true, log: {},
-    items: [...living, ...EXAM_COSTS.filter(([id]) => !living.length || !id.startsWith('leben-')).map(([id, n, r]) => ({ id, n, a: 0, r }))] };
+  const from = jobs[0] || now, learn = from < FLOW_START ? FLOW_START : shiftMonth(from, 12), y = latestPlan(s), living = y ? livingCosts(s, y) : [];
+  return { from, learn, ...flowDates(learn, FLOW), flow: { ...FLOW }, keep: 0, have: 0, rate: 0, pay: 0, own: true, log: {},
+    items: [...living, ...EXAM_COSTS.filter(([id]) => !living.length || !id.startsWith('leben-')).map(([id, n, r]) => ({ id, n, a: id === 'gebuehr' ? EXAM_FEE : 0, r }))] };
 }
 /* In einem Monat zurückgelegt. Buchungen gehen vor, sonst gilt der Eintrag von Hand. */
 function examPaid(s) {
@@ -567,7 +580,10 @@ function examPaid(s) {
   return by;
 }
 function examStatus(s, now = thisMonth()) {
-  const e = s.exam, cost = r => e.items.filter(i => i.r === r).reduce((n, i) => n + i.a, 0), mon = cost(1), once = cost(0), gap = Math.max(0, mon - e.pay), n = gapOf(e.learn, e.back), target = n * gap + once;
+  const e = s.exam, cost = r => e.items.filter(i => i.r === r).reduce((n, i) => n + i.a, 0), mon = cost(1), once = cost(0), gap = Math.max(0, mon - e.pay), w = e.flow ? e.flow.w : 0, n = gapOf(e.learn, e.back) - w, keep = w ? e.keep : 0;
+  /* Zielbetrag = tiefster Punkt des Verlaufs: rückwärts gerechnet, was am Ende jedes Monats noch da sein muss, damit es bis zum nächsten Lohn reicht. */
+  const planOf = m => isWork(e, m) ? keep : -(gap + (m === e.learn ? once : 0)), hold = new Map(); let target = 0;
+  for (let m = shiftMonth(e.back, -1); m >= e.learn; m = shiftMonth(m, -1)) { hold.set(m, target); target = Math.max(0, target - planOf(m)); }
   const by = examPaid(s), total = [...by].reduce((x, [m, p]) => m >= e.from && m <= now ? x + p.a : x, e.have), paid = by.get(now)?.a || 0;
   const phase = now < e.from ? 'vorher' : now < e.learn ? 'sparen' : now < e.back ? 'lernen' : 'fertig', cur = phase === 'sparen';
   const future = Math.max(0, gapOf(phase === 'vorher' ? e.from : shiftMonth(now, 1), e.learn)), open = cur ? Math.max(0, e.rate - paid) : 0;
@@ -578,12 +594,12 @@ function examStatus(s, now = thisMonth()) {
   const later = short > 0 && e.rate > 0 ? Math.ceil(short / e.rate) : 0, rows = [];
   let bal = e.have;
   for (let m = e.from; m < e.back; m = shiftMonth(m, 1)) {
-    const learn = m >= e.learn, plan = learn ? -(gap + (m === e.learn ? once : 0)) : e.rate, p = by.get(m), past = m <= now;
-    if (past) bal += p?.a || 0; if (m === now) bal += learn ? 0 : open; if (!past) bal += plan;
-    rows.push({ m, learn, plan, past, paid: p?.a || 0, hand: !!p?.hand, booked: !!p && !p.hand, bal });
+    const work = isWork(e, m), learn = m >= e.learn && !work, plan = m >= e.learn ? planOf(m) : e.rate, p = by.get(m), past = m <= now;
+    if (past) bal += p?.a || 0; if (m === now) bal += learn ? 0 : work ? Math.max(0, keep - paid) : open; if (!past) bal += plan;
+    rows.push({ m, learn, work, plan, past, paid: p?.a || 0, hand: !!p?.hand, booked: !!p && !p.hand, bal });
   }
-  const soll = target - once - gap * (gapOf(e.learn, now) + 1);       // in der Lernzeit: was Ende dieses Monats noch da sein sollte
-  return { mon, once, gap, n, target, total, paid, phase, future, open, proj, short, need, later, rows, soll };
+  const soll = hold.get(now) || 0;       // in der Lernzeit: was Ende dieses Monats noch da sein sollte
+  return { mon, once, gap, n, w, keep, work: isWork(e, now), target, total, paid, phase, future, open, proj, short, need, later, rows, soll };
 }
 /* Was die Jahresplanung in den Sparmonaten im Schnitt übrig lässt: nach Steuerrückstellung, vor Sparrate und Anlegen */
 function examRoom(s, now = thisMonth()) {
@@ -601,7 +617,7 @@ function examRoom(s, now = thisMonth()) {
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;
 function investMonth(s, m) {
   const x = sums(s, m, null), e = s.exam, y = m.slice(0, 4), n = +m.slice(5), p = hasPlan(s, y) ? s.plans[y] : null, paid = examPaid(s).get(m), booked = paid && !paid.hand ? paid.a : 0;
-  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : 0), tax = p && n >= p.tax.m ? p.tax.a : 0;
+  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0), tax = p && n >= p.tax.m ? p.tax.a : 0;
   /* Rücklage für Rechnungen, die nicht jeden Monat kommen. Ist diesen Monat eine fällig, steckt sie schon in den Ausgaben. */
   const rare = p ? p.items.filter(i => i.r !== 1 && s.cats.find(c => c.id === i.c).k === 'aus' && !(i.c === 'steuern' && (p.tax.a || p.tax.s))) : [];
   const later = Math.max(0, Math.ceil(rare.reduce((z, i) => z + yearSum(i), 0) / 12) - rare.reduce((z, i) => z + due(i, n), 0)), done = x.inv - booked;
@@ -627,10 +643,11 @@ function linkPlan(s, add) {
 function readExam(x) {
   if (x === undefined || x === null) return undefined;
   const mon = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m), sum = a => Number.isSafeInteger(a) && a >= 0, log = x.log ?? {}, seen = new Set();
+  const len = (n, min) => Number.isInteger(n) && n >= min && n <= FLOW_MAX, f = x.flow, flow = f ? { a: f.a, w: f.w, b: f.b, z: f.z } : null;
   if (![x.from, x.learn, x.exam, x.back].every(mon) || !(x.from < x.learn && x.learn <= x.exam && x.learn < x.back && x.exam <= x.back) || ![x.have, x.rate, x.pay].every(sum) || !Array.isArray(x.items) ||
-    !x.items.every(i => i && typeof i.id === 'string' && !seen.has(i.id) && seen.add(i.id) && typeof i.n === 'string' && sum(i.a) && (i.r === 0 || i.r === 1)) || typeof log !== 'object' || Array.isArray(log) || !Object.entries(log).every(([m, a]) => mon(m) && Number.isSafeInteger(a)))
+    !x.items.every(i => i && typeof i.id === 'string' && !seen.has(i.id) && seen.add(i.id) && typeof i.n === 'string' && sum(i.a) && (i.r === 0 || i.r === 1)) || (flow && !(len(f.a, 1) && len(f.w, 0) && len(f.b, 0) && len(f.z, 0) && sum(x.keep ?? 0))) || typeof log !== 'object' || Array.isArray(log) || !Object.entries(log).every(([m, a]) => mon(m) && Number.isSafeInteger(a)))
     throw new Error('Die Datei ist keine gültige Sicherung des Finanzplaners.');
-  return { from: x.from, learn: x.learn, exam: x.exam, back: x.back, have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
+  return { from: x.from, learn: x.learn, ...(flow ? { ...flowDates(x.learn, flow), flow, keep: x.keep ?? 0 } : { exam: x.exam, back: x.back }), have: x.have, rate: x.rate, pay: x.pay, own: x.own !== false, items: x.items.map(i => ({ id: i.id, n: i.n, a: i.a, r: i.r })), log: { ...log } };
 }
 
 /* ---------- Reisen: üblicher Alltag und Mehrkosten ----------

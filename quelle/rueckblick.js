@@ -15,7 +15,7 @@ const split = (left, right) => WIDE.matches ? h('div', { class: 'columns' }, h('
 /* ---------- Start: das Ziel zuerst, dann der Rückblick. So wenig Text wie möglich, Erklärungen stehen in den Ansichten dahinter. ---------- */
 function viewHome() {
   const e = S.exam, x = e && examStatus(S), goal = x && x.target > 0, age = dataAge(), tag = new Map(), month = lastDone(S, 'monat', tag), week = lastDone(S, 'woche', tag), learning = x && (x.phase === 'lernen' || x.phase === 'fertig');
-  const head = goal ? { label: learning ? 'Noch vorhanden' : 'Gespart', number: chf(x.total), meter: x.total / x.target, sub: [['Ziel', chf(x.target)], !learning && ['Fehlt noch', chf(Math.max(0, x.target - x.total))], learning ? ['Prüfung', showMonth(e.exam)] : ['Lernbeginn', showMonth(e.learn)]] }
+  const head = goal ? { label: learning ? 'Noch vorhanden' : 'Gespart', number: chf(x.total), meter: x.total / x.target, sub: [['Ziel', chf(x.target)], !learning && ['Fehlt noch', chf(Math.max(0, x.target - x.total))], learning ? ['Prüfung', showMonth(nextExam(e))] : ['Lernbeginn', showMonth(e.learn)]] }
     : { number: 'Sparziel', word: true, sub: 'Noch nicht festgelegt' };
   const plan = goal ? homeGoal(e, x, learning) : h('section', { 'data-k': 'ziel' }, plainBtn('ziel-neu', 'Sparziel festlegen', () => go({ tab: 'pruefung', exam: e ? 'bedarf' : 'stand' }), 'btn main'));
   const back = S.tx.length > 0 && homeReview(month, week, x, learning);
@@ -24,6 +24,7 @@ function viewHome() {
 function homeGoal(e, x, learning) {
   const now = thisMonth(), to = { tab: 'pruefung', exam: 'stand' }, card = (title, warn, text) => goCard('ziel', 0, [h('span', { class: 'name' }, title), text && [h('br'), h('span', { class: warn ? 'warn' : 'side' }, text)]], to);
   return h('section', { class: 'list', 'data-k': 'ziel' },
+    !e.flow && !learning && goCard('ablauf-neu', 0, [h('span', { class: 'name' }, 'Neuer Ablauf für Zürich'), h('br'), h('span', { class: 'side' }, 'Prüfen und übernehmen')], to),
     learning ? (x.phase === 'fertig' ? card('Lernzeit vorbei') : x.total >= x.soll ? card('Es reicht') : card('Es wird knapp', true, `${chf(x.soll - x.total)} zu wenig`))
       : x.total >= x.target ? card('Ziel erreicht')
       : !e.rate ? card('Sparrate festlegen', false, x.need === null ? null : `Nötig: ${chf(x.need)} pro Monat`)

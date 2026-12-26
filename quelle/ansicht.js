@@ -642,8 +642,8 @@ function startDemo() {
   const amounts = [5400, 1450, 4000, 2500, 110, 335, 520, 120, 180, 40, 95, 385, 500, 320, 69, 0, 0, 100, 40, 1500, 200, 200, 300];
   S.worth = { bank: { a: 1240000, d: today() }, inv: { a: 685000, d: today() } };
   S.plans[ui.year] = { start: 900000, goal: 0, tax: { a: 65000, m: 1, s: 0 }, items: TEMPLATE.map(([n, c, r, m], i) => ({ id: uid(), n, c, a: amounts[i] * 100, r, m, e: 12 })).filter(i => i.a) };
-  const cost = [1550, 480, 400, 300, 30, 1500, 2400, 350, 550, 3000];
-  S.exam = { ...newExam(emptyState(), shiftMonth(now, -5)), have: 200000, rate: 100000, learn: shiftMonth(now, 13), exam: shiftMonth(now, 16), back: shiftMonth(now, 18), items: EXAM_COSTS.map(([id, n, r], i) => ({ id, n, a: cost[i] * 100, r })) };
+  const cost = [1550, 480, 400, 300, 30, 3000, 2400, 350, 550, 3000];
+  S.exam = { ...newExam(emptyState(), shiftMonth(now, -5)), have: 2000000, rate: 120000, learn: shiftMonth(now, 13), ...flowDates(shiftMonth(now, 13), FLOW), items: EXAM_COSTS.map(([id, n, r], i) => ({ id, n, a: cost[i] * 100, r })) };
   jump(); go({ tab: 'start' });
 }
 

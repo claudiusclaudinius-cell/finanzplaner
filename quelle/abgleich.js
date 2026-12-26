@@ -56,8 +56,8 @@ function flatten(s) {
   if (s.ref) put('z:ref', s.ref);
   for (const [y, p] of Object.entries(s.plans)) { put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); put(`p:${y}:tax`, p.tax); for (const i of p.items) put(`p:${y}:item:${i.id}`, i); }
   if (s.exam) {
-    const { from, learn, exam, back, items, log, ...rest } = s.exam;
-    put('e:zeit', { from, learn, exam, back }); for (const [k, v] of Object.entries(rest)) put('e:' + k, v);
+    const { from, learn, exam, back, flow, items, log, ...rest } = s.exam;
+    put('e:zeit', { from, learn, exam, back, ...(flow ? { flow } : {}) }); for (const [k, v] of Object.entries(rest)) put('e:' + k, v);
     for (const i of items) put('e:kosten:' + i.id, i); for (const [k, a] of Object.entries(log)) put('e:monat:' + k, a);
   }
   return m;

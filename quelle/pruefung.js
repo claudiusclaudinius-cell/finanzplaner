@@ -4,20 +4,24 @@ const inMonth = m => 'im ' + showMonth(m), months = n => many(n, 'Monat', 'Monat
 const examEdit = fn => v => { fn(v); linkPlan(S); };
 const examPick = (k, label, v, from, n, fn) => pick(k, label, v, Array.from({ length: n + 1 }, (_, i) => shiftMonth(from, i)).concat(v > shiftMonth(from, n) ? [v] : []).map(m => [m, showMonth(m)]), examEdit(fn));
 
+/* Die nächste Prüfung: zuerst die schriftliche, danach die mündliche */
+const nextExam = (e, now = thisMonth()) => e.flow && e.flow.b && now <= writtenExam(e) ? writtenExam(e) : e.exam;
+const partSpan = (from, n) => n === 1 ? showMonth(from) : `${from.slice(0, 4) === shiftMonth(from, n - 1).slice(0, 4) ? MONTHS[+from.slice(5) - 1] : showMonth(from)} bis ${showMonth(shiftMonth(from, n - 1))}`;
+
 function viewExam() {
   const e = S.exam;
   if (!e) return viewExamStart();
-  const x = examStatus(S), when = `Prüfung ${inMonth(e.exam)}`;
+  const x = examStatus(S), when = `${e.flow?.b ? 'mündliche ' : ''}Prüfung ${inMonth(e.exam)}`;
   const part = { stand: examNow, bedarf: examNeed, monate: examMonths }[ui.exam];
   return { key: 'pruefung-' + ui.exam, ...(ui.exam === 'bedarf' ? { label: 'Zielbetrag bis zum Lernbeginn', number: chf(x.target), sub: `${months(x.n)} Lernzeit ab ${showMonth(e.learn)}, ${when}` }
-    : { label: x.phase === 'lernen' || x.phase === 'fertig' ? 'Für die Anwaltsprüfung noch vorhanden' : 'Für die Anwaltsprüfung gespart', number: chf(x.total), sub: `${x.target ? `Ziel ${chf(x.target)} bis Ende ${showMonth(shiftMonth(e.learn, -1))}, ` : ''}${when}` }),
+    : { label: x.phase === 'lernen' || x.phase === 'fertig' ? 'Für die Anwaltsprüfung noch vorhanden' : 'Für die Anwaltsprüfung gespart', number: chf(x.total), sub: `${x.target ? `Ziel ${chf(x.target)} bis Ende ${showMonth(shiftMonth(e.learn, -1))}, ${when}` : when[0].toUpperCase() + when.slice(1)}` }),
     top: segments('exam', ui.exam, [['stand', 'Übersicht'], ['bedarf', 'Bedarf'], ['monate', 'Monate']], v => go({ exam: v })), body: part(e, x) };
 }
 function viewExamStart() {
   const y = latestPlan(S);
   return { key: 'pruefung-neu', number: 'Sparplan', word: true, sub: 'Für die Anwaltsprüfung', body: h('section', {}, h('h2', {}, 'Noch kein Sparplan'),
     h('p', {}, `Du trägst ein, was die Lernzeit kostet und wann sie beginnt. Die App rechnet aus, wie viel du pro Monat zurücklegen musst, und zeigt dir danach, ob du auf Kurs bist.${y ? ` Die Lebenskosten übernimmt sie als Vorschlag aus deiner Planung ${y}.` : ''}`),
-    h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async step => { await step(1); S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Die Termine sind nur Annahmen, passe sie zuerst an. Trag danach die Kosten ein und wechsle zu «Übersicht».' }); }, true, broken))) };
+    h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async step => { await step(1); S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Der Ablauf ist nur eine Annahme, passe ihn zuerst an. Trag danach die Kosten ein und wechsle zu «Übersicht».' }); }, true, broken))) };
 }
 
 /* Teil 1: Wo stehe ich, was ist diesen Monat zu tun? */
@@ -34,9 +38,9 @@ function examNow(e, x) {
     : [h('h3', {}, 'Noch nicht auf Kurs'), h('p', { class: 'warn' }, `Mit ${chf(e.rate)} pro Monat fehlen ${end} ${chf(x.short)}.`),
       h('p', {}, [x.need !== null ? `Es reicht mit ${chf(x.need)} pro Monat` : 'Mehr sparen reicht bis dahin nicht', x.later ? `, oder wenn du ${months(x.later)} später mit Lernen beginnst` : '', '.']), x.need !== null && h('div', { class: 'row' }, setRate('rate-mehr', x.need))];
   const room = x.phase === 'fertig' || learning ? null : examRoom(S), years = examYears(S), linked = years.filter(y => S.plans[y].items.some(i => i.id === 'pruefung')), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4);
-  return [h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs')))),
+  return [flowOffer(e, x), h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs')))),
     x.phase === 'vorher' && h('section', {}, h('p', {}, `Der Sparplan beginnt ${inMonth(e.from)}.`)),
-    x.phase === 'sparen' && h('section', { 'data-k': 'jetzt' }, h('h2', {}, showMonth(now)), examMonth(x.rows.find(r => r.m === now), 0, 'Zurückgelegt')),
+    (x.phase === 'sparen' || x.work && x.keep > 0) && h('section', { 'data-k': 'jetzt' }, h('h2', {}, showMonth(now)), examMonth(x.rows.find(r => r.m === now), 0, 'Zurückgelegt')),
     !learning && h('section', { 'data-k': 'plan' }, h('h2', {}, 'Sparrate und Start'), h('div', { class: 'list' },
       fold('ex-rate', 1, line('Sparrate pro Monat', e.rate ? chf(e.rate) : 'Noch keine'), () => [amountField('ex-rate-in', 'Sparrate pro Monat', e.rate, examEdit(n => { e.rate = n; }))]),
       fold('ex-start', 2, [line('Sparstart', showMonth(e.from)), h('span', { class: 'side' }, `davor schon gespart: ${chf(e.have)}`)], () => [h('div', { class: 'fields' }, examPick('ex-from', 'Erster Sparmonat', e.from, shiftMonth(e.from < now ? e.from : now, -12), 72, v => { if (v >= e.learn) throw new Fail('ex-from', 'Der Sparstart muss vor dem Lernbeginn liegen'); e.from = v; }),
@@ -50,6 +54,31 @@ function examNow(e, x) {
     !learning && investPart(e, x, room),
     !learning && h('section', { 'data-k': 'tipp' }, h('h2', {}, 'So läuft es von selbst'), h('p', {}, 'Richte im E-Banking einen Dauerauftrag auf ein eigenes Sparkonto ein, am besten kurz nach dem Lohn, mit der Mitteilung «Sparen Anwaltsprüfung». Importierst du deinen Kontoauszug, erkennt die App die Überweisung daran und führt deinen Stand nach. Den Rest legst du erst an, wenn der Monat vorbei und importiert ist.')),
     h('section', { 'data-k': 'ex-weg' }, sure('pruefung-weg', 'Sparplan löschen', 'Bedarf, Termine und von Hand eingetragene Beträge löschen? Deine Buchungen bleiben erhalten.', 'Löschen', () => { delete S.exam; linkPlan(S); save(); go({}); }))];
+}
+
+/* Ältere Sparpläne kennen nur eine einzige Lernzeit. Umgestellt wird erst auf Knopfdruck, mit beiden Zielbeträgen zum Vergleich. */
+function flowOffer(e, x) {
+  if (e.flow || x.phase === 'lernen' || x.phase === 'fertig') return null;
+  const s = { ...S, exam: { ...e, items: e.items.map(i => ({ ...i })) } }; useFlow(s.exam);
+  const n = s.exam, z = examStatus(s);
+  return h('section', { 'data-k': 'ablauf-neu' }, h('h2', {}, 'Neuer Ablauf für Zürich'), h('div', { class: 'card pad in' },
+    [['Lernen bis zur schriftlichen Prüfung', n.learn, n.flow.a], ['Arbeiten, bis das Resultat da ist', shiftMonth(n.learn, n.flow.a), n.flow.w], ['Lernen bis zur mündlichen Prüfung', shiftMonth(n.learn, n.flow.a + n.flow.w), n.flow.b]].map(([title, from, k]) => h('p', {}, title, h('br'), h('span', { class: 'side' }, partSpan(from, k)))),
+    pairs([['Zielbetrag bisher', chf(x.target)], ['Zielbetrag neu', chf(z.target), 'sum']]),
+    h('p', { class: 'side' }, `Deine Kosten, die Sparrate und alles schon Gesparte bleiben.${z.once > x.once ? ` Neu dazu kommt die Prüfungsgebühr von ${chf(EXAM_FEE)}.` : ''} Die Dauern kannst du danach anpassen.`),
+    h('div', { class: 'row' }, action('ablauf-ok', 'Ablauf übernehmen', async step => { await step(1); useFlow(e); linkPlan(S); save(); go({ exam: 'bedarf', note: 'Übernommen. Prüfe jetzt die Abschnitte und die Kosten.' }); }, true, broken))));
+}
+/* Der Ablauf in Abschnitten, jede Dauer einzeln änderbar */
+function flowPart(e, low) {
+  const f = e.flow, start = n => shiftMonth(e.learn, n), dur = (k, label, min, none) => pick('fl-' + k, label, f[k], Array.from({ length: FLOW_MAX + 1 - min }, (_, i) => [i + min, i + min ? months(i + min) : none]), examEdit(v => setFlow(e, { [k]: +v })));
+  const part = (k, i, title, from, text, body) => fold('ab-' + k, i, [line(title, f[k] ? months(f[k]) : 'Keine'), f[k] > 0 && h('span', { class: 'side' }, partSpan(from, f[k]) + text)], () => body);
+  return h('section', { 'data-k': 'ablauf' }, h('h2', {}, 'Ablauf'), h('p', { class: 'side' }, 'Geplant ist, dass du beide Prüfungen beim ersten Mal bestehst und dazwischen an deine bisherige Stelle zurückkannst. Die Dauern sind Annahmen.'),
+    h('div', { class: 'card pad in', style: 'margin-bottom:14px' }, examPick('ex-learn', 'Lernzeit beginnt im', e.learn, shiftMonth(low, 1), 96, v => { if (v <= e.from) throw new Fail('ex-learn', 'Die Lernzeit muss nach dem Sparstart beginnen'); setFlow(e, {}, v); })),
+    h('div', { class: 'list' },
+      part('a', 0, 'Lernen, schriftlich', e.learn, ', ohne vollen Lohn', [dur('a', 'Dauer', 1)]),
+      part('w', 1, 'Arbeit bis zum Resultat', start(f.a), f.w && e.keep ? `, ${chf(e.keep)} pro Monat zurücklegen` : ', der Lohn deckt die Kosten', [dur('w', 'Dauer', 0, 'Keine Arbeit dazwischen'),
+        f.w > 0 && [amountField('ex-keep', 'Davon pro Monat zurücklegen', e.keep, n => { e.keep = n; }), h('p', { class: 'side' }, 'Leer ist am vorsichtigsten. Was du hier einträgst, senkt den Zielbetrag, du musst es dann aber auch wirklich zurücklegen.')]]),
+      part('b', 2, 'Lernen, mündlich', start(f.a + f.w), ', ohne vollen Lohn', [dur('b', 'Dauer', 0, 'Keine zweite Lernzeit')]),
+      part('z', 3, 'Bis zum ersten Lohn', start(f.a + f.w + f.b), ', ohne vollen Lohn', [dur('z', 'Dauer', 0, 'Direkt wieder Lohn'), h('p', { class: 'side' }, 'Für die Stellensuche nach der mündlichen Prüfung.')])));
 }
 
 /* Zweiter Teil: anlegen, was nach der Anwaltsprüfung übrig bleibt */
@@ -74,8 +103,8 @@ const planSum = (p, f) => p.items.filter(i => f(i.c)).reduce((n, i) => n + yearS
 
 /* Ein Monat des Sparplans, mit Eintrag von Hand, solange keine Buchung da ist */
 function examMonth(r, i, title) {
-  const e = S.exam, state = r.learn ? (r.paid ? chf(r.paid) : 'Lernzeit') : r.paid >= e.rate && e.rate ? 'Erledigt' : r.m === thisMonth() ? `noch ${chf(Math.max(0, e.rate - r.paid))}` : `es fehlten ${chf(e.rate - r.paid)}`;
-  return fold('em-' + r.m, i, [line(title || showMonth(r.m), chf(r.paid)), !r.learn && e.rate > 0 && [bar(r.paid / e.rate, false, 'Anteil der Sparrate'), h('span', { class: 'side' }, state)]], () => [
+  const e = S.exam, rate = r.work ? r.plan : e.rate, state = r.paid >= rate && rate ? 'Erledigt' : r.m === thisMonth() ? `noch ${chf(Math.max(0, rate - r.paid))}` : `es fehlten ${chf(rate - r.paid)}`;
+  return fold('em-' + r.m, i, [line(title || showMonth(r.m), chf(r.paid)), !r.learn && rate > 0 && [bar(r.paid / rate, false, 'Anteil der Sparrate'), h('span', { class: 'side' }, state)]], () => [
     r.booked ? h('p', {}, 'Der Betrag kommt aus deinen Buchungen mit der Kategorie «Sparen für die Anwaltsprüfung».') : [
       h('p', { class: 'side' }, 'Sobald eine passende Buchung importiert ist, gilt sie statt des Eintrags hier.'),
       field('el-' + r.m, r.learn ? 'Saldo der Überweisungen, Bezüge mit Minus' : 'Zurückgelegt', r.paid ? money(r.paid) : '', v => {
@@ -83,8 +112,8 @@ function examMonth(r, i, title) {
         const a = parseAmount(v); if (a === null) throw new Fail('el-' + r.m, 'Bitte einen Betrag eingeben, zum Beispiel 800', v);
         if (a) e.log[r.m] = a; else delete e.log[r.m];
       }, { inputmode: r.learn ? 'text' : 'decimal', placeholder: '0.00', autocomplete: 'off' }),
-      !r.learn && e.rate > 0 && r.paid !== e.rate && h('div', { class: 'row' }, plainBtn('eg-' + r.m, `${chf(e.rate)} überwiesen`, () => commit('el-' + r.m, () => { e.log[r.m] = e.rate; }), 'btn main'))],
-    pairs([['Geplant', exact(r.learn ? r.plan : e.rate)], ['Stand Ende Monat', exact(r.bal), 'sum']])]);
+      !r.learn && rate > 0 && r.paid !== rate && h('div', { class: 'row' }, plainBtn('eg-' + r.m, `${chf(rate)} überwiesen`, () => commit('el-' + r.m, () => { e.log[r.m] = rate; }), 'btn main'))],
+    pairs([['Geplant', exact(r.learn ? r.plan : rate)], ['Stand Ende Monat', exact(r.bal), 'sum']])]);
 }
 
 /* Teil 2: Was kostet die Lernzeit? */
@@ -94,7 +123,7 @@ function examNeed(e, x) {
     h('div', { class: 'fields' }, field('en-' + i.id, 'Bezeichnung', i.n, v => { i.n = tidy(v); }), amountField('ea-' + i.id, r ? 'Betrag pro Monat' : 'Betrag', i.a, v => { i.a = v; })),
     plainBtn('ed-' + i.id, 'Posten entfernen', () => { e.items = e.items.filter(z => z !== i); if (save()) ok('eg-' + r, 'Entfernt'); settle({ open: '' }); }, 'link')]))),
     h('div', { class: 'row' }, plainBtn('eadd-' + r, 'Posten hinzufügen', () => { const id = uid(); e.items.push({ id, n: '', a: 0, r }); save(); settle({ open: 'ei-' + id, shut: ui.open }); $k('en-' + id)?.focus(); }), status('eg-' + r)));
-  return [h('section', { 'data-k': 'termine' }, h('h2', {}, 'Termine'), h('div', { class: 'card pad in' }, h('div', { class: 'fields' },
+  return [flowOffer(e, x), e.flow ? flowPart(e, low) : h('section', { 'data-k': 'termine' }, h('h2', {}, 'Termine'), h('div', { class: 'card pad in' }, h('div', { class: 'fields' },
       examPick('ex-learn', 'Lernzeit beginnt im', e.learn, shiftMonth(low, 1), 96, v => { if (v <= e.from) throw new Fail('ex-learn', 'Die Lernzeit muss nach dem Sparstart beginnen'); const d = gapOf(e.learn, v); e.learn = v; e.exam = shiftMonth(e.exam, d); e.back = shiftMonth(e.back, d); }),
       examPick('ex-exam', 'Prüfung im', e.exam, e.learn, 36, v => { e.exam = v; if (e.back < v) e.back = shiftMonth(v, 1); }),
       examPick('ex-back', 'Wieder voller Lohn ab', e.back, shiftMonth(e.learn, 1), 48, v => { if (v < e.exam) throw new Fail('ex-back', 'Das liegt vor der Prüfung'); e.back = v; })),
@@ -106,9 +135,12 @@ function examNeed(e, x) {
       e.items = [...livingCosts(S, y), ...e.items.filter(i => !i.id.startsWith('leben-'))]; if (save()) ok('leben', 'Übernommen'); settle({ open: '' }); })),
     gaps.length > 0 && h('section', { 'data-k': 'aus-ref', style: 'margin-top:14px' }, h('div', { class: 'list' }, refCard('e-ref', 0, gaps))), h('div', {}, status('ref-done')),
     group(0, 'Einmalig', 'Rund um die Prüfung. Die Steuerrechnung für dein letztes Arbeitsjahr kommt oft erst in der Lernzeit. Trag sie hier ein, falls deine Rückstellung nicht reicht.'),
-    h('section', { 'data-k': 'summe' }, h('h2', {}, 'Zielbetrag'), h('div', { class: 'card pad in' }, pairs([['Lebenskosten pro Monat', exact(x.mon)], e.pay > 0 && ['Lohn pro Monat', exact(-e.pay)], [`Fehlt pro Monat, während ${x.n === 1 ? 'eines Monats' : x.n + ' Monaten'}`, exact(x.gap)], ['Für die ganze Lernzeit', exact(x.gap * x.n)], ['Einmalige Kosten', exact(x.once)], ['Zielbetrag', exact(x.target), 'sum']])),
+    h('section', { 'data-k': 'summe' }, h('h2', {}, 'Zielbetrag'), h('div', { class: 'card pad in' }, pairs([['Lebenskosten pro Monat', exact(x.mon)], e.pay > 0 && ['Lohn pro Monat', exact(-e.pay)], [`Fehlt pro Monat, während ${x.n === 1 ? 'eines Monats' : x.n + ' Monaten'}`, exact(x.gap)], ['Für die ganze Lernzeit', exact(x.gap * x.n)], ['Einmalige Kosten', exact(x.once)], x.keep > 0 && [`In ${months(x.w)} Arbeit zurückgelegt`, exact(x.target - x.gap * x.n - x.once)], ['Zielbetrag', exact(x.target), 'sum']]),
+      x.keep > 0 && x.target > x.gap * x.n + x.once - x.keep * x.w && h('p', { class: 'side' }, 'Mehr lässt sich nicht abziehen: So viel brauchst du schon bis zur schriftlichen Prüfung.')),
       h('div', { class: 'row' }, plainBtn('zum-sparplan', 'Zur Übersicht', () => go({ exam: 'stand' }), 'btn main')))];
 }
+
+const examIn = (e, m) => !e.flow || !e.flow.b ? m === e.exam ? ' mit Prüfung' : '' : m === writtenExam(e) ? ' mit schriftlicher Prüfung' : m === e.exam ? ' mit mündlicher Prüfung' : '';
 
 /* Teil 3: Verlauf und Vorschau über die Jahre hinweg */
 function examMonths(e, x) {
@@ -116,7 +148,7 @@ function examMonths(e, x) {
   const past = x.rows.filter(r => r.past).reverse(), next = x.rows.filter(r => !r.past);
   return [past.length > 0 && h('section', { 'data-k': 'bisher' }, h('h2', {}, 'Bisher'), h('div', { class: 'list' }, past.map((r, i) => examMonth(r, i)))),
     next.length > 0 && h('section', { 'data-k': 'vorschau' }, h('h2', {}, 'Vorschau'), h('p', {}, 'Dein Erspartes am Monatsende. Einmalige Kosten zählen zum ersten Lernmonat.'), h('div', { class: 'list' }, next.map((r, i) => h('div', { class: 'card pad in', style: at(i), 'data-k': 'ev-' + r.m },
-      h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line(showMonth(r.m), h('span', { class: r.bal < 0 ? 'warn' : '' }, chf(r.bal))), r.bal < 0 ? h('span', { class: 'warn' }, `Es fehlen ${chf(-r.bal)}`) : bar(r.bal / top, false, 'Erspartes'), r.bal < 0 && h('br'), h('span', { class: 'side' }, r.learn ? `Lernzeit${r.m === e.exam ? ' mit Prüfung' : ''}, ${chf(-r.plan)} gebraucht` : `${chf(r.plan)} zurücklegen`))))))),
+      h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line(showMonth(r.m), h('span', { class: r.bal < 0 ? 'warn' : '' }, chf(r.bal))), r.bal < 0 ? h('span', { class: 'warn' }, `Es fehlen ${chf(-r.bal)}`) : bar(r.bal / top, false, 'Erspartes'), r.bal < 0 && h('br'), h('span', { class: 'side' }, r.learn ? `Lernzeit${examIn(e, r.m)}, ${chf(-r.plan)} gebraucht` : r.work ? `Arbeit, ${r.plan ? chf(r.plan) + ' zurücklegen' : 'der Lohn deckt die Kosten'}` : `${chf(r.plan)} zurücklegen`))))))),
     !next.length && !past.length && h('p', {}, 'Noch keine Monate.')];
 }
 

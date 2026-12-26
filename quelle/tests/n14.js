@@ -24,7 +24,7 @@ await k('h-sp-restaurant').click();await w();t=await body();A.deepEqual(await S(
 await k('scope-woche').click();await w();await S(()=>settle({week:'2026-12-07'}));A(/7\. bis 13\. Dez\./.test(await body()));await k('next').click();await w();A(/noch nichts importiert/.test(await body()));
 await S(()=>go({tab:'monat',scope:'monat',month:'2026-12'}));A(/Bisher CHF\s10 von/.test(await body()));A(/Noch nicht vollständig, importiert bis 13. Dezember/.test(await body()));
 // Sparziel
-await S(()=>{S.exam={...newExam(emptyState(),'2026-12'),rate:50000,items:[{id:'a',n:'a',a:1200000,r:0}]};go({tab:'start'})});t=await body();A(/Noch nicht auf Kurs/.test(t));A(/Nötig: CHF\s1'000 pro Monat/.test(t),t);A(/Zusammen CHF\s400, fürs Ziel fehlen CHF\s500/.test(t));
+await S(()=>{S.exam={...newExam(emptyState(),'2026-12'),rate:50000,items:[{id:'a',n:'a',a:1200000,r:0}]};setFlow(S.exam,{},'2027-12');go({tab:'start'})});t=await body();A(/Noch nicht auf Kurs/.test(t));A(/Nötig: CHF\s1'000 pro Monat/.test(t),t);A(/Zusammen CHF\s400, fürs Ziel fehlen CHF\s500/.test(t));
 await S(()=>{S.exam.rate=100000;render()});A(/Auf Kurs/.test(await body()));A(!/fürs Ziel fehlen/.test(await body()));
 await S(()=>{S.tx=[];go({tab:'start'})});A(/Gespart/.test(await body()));await S(()=>{delete S.exam;go({tab:'start'})});A(/Willkommen/.test(await body()));
 // Schmales iPhone als App: nichts bricht im Wort um, Kopfzeile liegt unter dem unscharfen Bereich, Band deckt oben

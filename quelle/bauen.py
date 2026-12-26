@@ -22,7 +22,7 @@ def fertig(kopf, sicherheit, start, abgleich):
     return t
 # 1. Einzelne Datei für den Computer: gar kein Netzzugriff
 (q.parent / 'Finanzplaner.html').write_text(fertig('', "connect-src 'none'", '', ''), encoding='utf-8')
-# 2. Web-App für iPhone, iPad und Computer: darf nur ihre eigenen Dateien laden
+# 2. Web-App für iPhone, iPad und Computer: darf nur ihre eigenen Dateien laden, den Abgleich-Server und auf Wunsch die Claude-Schnittstelle erreichen
 w = q.parent / 'webapp'
 w.mkdir(exist_ok=True)
 seite = fertig('''<link rel="manifest" href="manifest.webmanifest">
@@ -32,7 +32,7 @@ seite = fertig('''<link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Finanzplaner">
-''', f"connect-src {server['url'] if server else chr(39) + 'none' + chr(39)}; manifest-src 'self'; worker-src 'self'; img-src 'self'", lies('start.js'), lies('abgleich.js').replace('/*SERVER*/', json.dumps(server)))
+''', f"connect-src {server['url'] if server else ''} https://api.anthropic.com/v1/messages; manifest-src 'self'; worker-src 'self'; img-src 'self'", lies('start.js'), lies('abgleich.js').replace('/*SERVER*/', json.dumps(server)) + lies('zuordnen.js'))
 (w / 'index.html').write_text(seite, encoding='utf-8')
 bilder = [(q / f'symbol-{n}.png').read_bytes() for n in (180, 512)]
 for n, b in zip((180, 512), bilder): (w / f'symbol-{n}.png').write_bytes(b)

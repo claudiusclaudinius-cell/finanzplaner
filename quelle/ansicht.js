@@ -291,6 +291,7 @@ function takeImport(p, { res, fresh, known, doubt, dates }) {
   if (p.both) okayPairs(doubt.map(z => [z.old.i, id].sort().join(' ')));       // bewusst gespeichert, also nicht nochmals nachfragen
   dropOpen(); jump();
   go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}.${res.balance ? ' Der Schlusssaldo stimmt.' : ` ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, Eingänge ${sum(a => Math.max(a, 0))}, Ausgänge ${sum(a => Math.max(-a, 0))}.`}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''}` });
+  afterImport?.();
   return null;
 }
 const pairList = list => [h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(neu.d)}, ${exact(neu.a, true)}`), h('p', { class: 'side any' }, 'Vorhanden: ' + (old.t || 'Ohne Text')), h('p', { class: 'side any' }, 'Im Auszug: ' + (neu.t || 'Ohne Text'))))),
@@ -380,6 +381,7 @@ function viewTx() {
         h('div', { class: ui.pop === 'sort' ? 'open' : '', inert: ui.pop !== 'sort' }, SORTS.map(([id, n]) => h('button', { type: 'button', 'data-k': 'sort-' + id, 'aria-pressed': String(ui.sort === id), onclick: () => settle({ sort: id, pop: '' }) }, n, ui.sort === id && icon('check')))))),
       used.length > 1 && h('div', { class: 'swipe', style: 'margin-top:14px' }, chips('fc', now ? now.id : ui.cat, [['', 'Alle'], ...used.map(g => [g.id, g.n])], filter)),
       now?.list.length > 1 && h('div', { class: 'swipe', style: 'margin-top:8px', 'data-k': 'fc-unter' }, chips('fu', ui.cat, [[now.id, 'Alles'], ...now.list.map(([c, n]) => [c.id, n])], filter))),
+    ui.cat === OPEN && typeof claudeCard === 'function' && claudeCard(),
     h('section', { style: 'margin-top:24px' }, h('div', {}, status('list')), !list.length && h('p', {}, 'Keine Buchungen gefunden.'),
       ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true))) : days(list.slice(0, ui.limit)),
       list.length > ui.limit && h('div', { class: 'row' }, plainBtn('mehr', 'Mehr anzeigen', () => settle({ limit: ui.limit + 100 }))))] };
@@ -393,7 +395,7 @@ function days(list) {
 }
 function txCard(t, i, date) {
   const c = catOf(S, t);
-  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(t.a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + c.n)], () => {
+  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(t.a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + c.n + (byClaude(S, t) ? ' · von Claude' : ''))], () => {
     const ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && hasWord(x.t.toLowerCase(), w)).length : 0;
     return [h('p', { class: 'any' }, t.t || 'Ohne Text'), h('h3', {}, 'Kategorie'), catPick('tc-' + t.id, c.id, ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)),
       ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle Buchungen, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
@@ -579,6 +581,7 @@ function viewSettings() {
         return restore(n);
       }))),
     typeof syncCard === 'function' && syncCard(),
+    typeof claudeSetting === 'function' && claudeSetting(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;
       return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
@@ -590,11 +593,12 @@ function viewSettings() {
           const f = $k('cat-neu'), n = tidy(f.value), to = ui.newKind === 'aus' ? newTop() : ''; if (!n) throw new Fail('cat-neu', 'Bitte einen Namen eingeben');
           S.cats.push({ id: 'k' + uid(), n, k: ui.newKind, b: 0, ...(to === '*' ? { top: true } : to ? { p: to } : {}) }); f.value = ''; return save() || demo ? 'Hinzugefügt' : null;
         }, true)))),
-    h('section', {}, h('h2', {}, 'Eigene Regeln'), !S.rules.length && h('p', { class: 'side' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet die App selbst zu.'),
-      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, S.cats.find(c => c.id === r.c)?.n)], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
+    h('section', {}, h('h2', {}, 'Regeln'), !S.rules.length && h('p', { class: 'side' }, 'Noch keine. Eine Regel entsteht, wenn du bei einer Buchung die Kategorie änderst. Bekannte Namen wie Migros, SBB oder Swisscom ordnet die App selbst zu.'),
+      h('div', { class: 'list' }, S.rules.map((r, i) => fold('r-' + r.w, i, [h('span', { class: 'name' }, r.w), h('br'), h('span', { class: 'side' }, (S.cats.find(c => c.id === r.c)?.n || '') + (r.ki ? ' · von Claude' : ''))], () => [h('p', { class: 'any' }, `Gilt für Buchungen mit dem Text «${r.w}».`), plainBtn('rd-' + r.w, 'Regel entfernen', () => { S.rules = S.rules.filter(z => z !== r); if (save()) ok('regeln', 'Regel entfernt'); settle({ open: '' }); })]))), h('div', {}, status('regeln'))),
     !demo && h('section', {}, h('h2', {}, 'Alles löschen'), sure('weg', 'Alle Daten auf diesem Gerät löschen', typeof syncCfg === 'function' && syncCfg() ? 'Alles auf diesem Gerät löschen und den Abgleich hier beenden? Auf den anderen Geräten und verschlüsselt auf dem Server bleiben die Daten.' : 'Alle Buchungen, Budgets, Planungen und Regeln endgültig löschen? Das geht nur mit einer Sicherung wieder zurück.', 'Endgültig löschen', () => {
       try { localStorage.removeItem(KEY); } catch { /* ohne Speicher gibt es nichts zu löschen */ }
       if (typeof setCfg === 'function') setCfg(null);
+      if (typeof setClaude === 'function') setClaude(null);
       dropOpen(); lastRaw = null;
       S = emptyState(); broken = false; error = ''; jump(); go({ tab: 'start' });
     }))] };

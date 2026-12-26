@@ -381,6 +381,7 @@ function viewTx() {
         h('div', { class: ui.pop === 'sort' ? 'open' : '', inert: ui.pop !== 'sort' }, SORTS.map(([id, n]) => h('button', { type: 'button', 'data-k': 'sort-' + id, 'aria-pressed': String(ui.sort === id), onclick: () => settle({ sort: id, pop: '' }) }, n, ui.sort === id && icon('check')))))),
       used.length > 1 && h('div', { class: 'swipe', style: 'margin-top:14px' }, chips('fc', now ? now.id : ui.cat, [['', 'Alle'], ...used.map(g => [g.id, g.n])], filter)),
       now?.list.length > 1 && h('div', { class: 'swipe', style: 'margin-top:8px', 'data-k': 'fc-unter' }, chips('fu', ui.cat, [[now.id, 'Alles'], ...now.list.map(([c, n]) => [c.id, n])], filter))),
+    ['privat', ownCat(S.cats, 'privat')?.id].includes(ui.cat) && peopleCard(),
     ui.cat === OPEN && typeof claudeCard === 'function' && claudeCard(),
     h('section', { style: 'margin-top:24px' }, h('div', {}, status('list')), !list.length && h('p', {}, 'Keine Buchungen gefunden.'),
       ui.sort === 'gross' ? h('div', { class: 'card group' }, list.slice(0, ui.limit).map((t, i) => txCard(t, i, true))) : days(list.slice(0, ui.limit)),
@@ -581,6 +582,7 @@ function viewSettings() {
         return restore(n);
       }))),
     typeof syncCard === 'function' && syncCard(),
+    peopleSetting(),
     typeof claudeSetting === 'function' && claudeSetting(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;

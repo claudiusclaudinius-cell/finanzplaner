@@ -26,15 +26,15 @@ function viewExamStart() {
     h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async step => { await step(1); S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Der Ablauf ist nur eine Annahme, passe ihn zuerst an. Trag danach die Kosten ein und wechsle zu «Übersicht».' }); }, true, broken))) };
 }
 
-/* Links, was die Lernzeit kostet, rechts, was bis zum Lernbeginn zusammenkommt. Ein Lohn in der Lernzeit deckt einen Teil der Kosten und steht deshalb rechts. */
+/* Links, was die Lernzeit kostet, rechts, was bis zum Lernbeginn zusammenkommt. Was in den Arbeitsmonaten zwischen den Prüfungen zurückgelegt wird (work) und ein Lohn während des Lernens (pay) decken einen Teil der Kosten und stehen deshalb rechts. */
 function examTowers(e, x) {
   const per = x.avg !== null && x.need > 0 && x.mon > 0, top = per && segments('xm', ui.xm ? 'monat' : 'alles', [['alles', 'Insgesamt'], ['monat', 'Pro Monat']], v => go({ xm: v === 'monat' })), size = WIDE.matches ? 350 : 262;
-  const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), have = Math.max(0, Math.min(x.total, x.proj)), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
-  const got = [miss > 0 && { n: 'Es fehlen', a: miss, cls: 'miss' }, more > 0 && { n: 'Kommt dazu', a: more, cls: 'own' }, wage > 0 && { n: 'Lohn', a: wage, cls: 'left' }, have > 0 && { n: 'Gespart', a: have, cls: 'have' }].filter(Boolean);
+  const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), pay = Math.min(wage, Math.min(e.pay, x.mon) * x.n), work = wage - pay, have = Math.max(0, Math.min(x.total, x.proj)), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
+  const got = [miss > 0 && { n: 'Es fehlen', a: miss, cls: 'miss' }, more > 0 && { n: 'Kommt dazu', a: more, cls: 'own' }, work > 0 && { n: 'Aus Arbeitszeit', a: work, cls: 'left' }, pay > 0 && { n: 'Lohn', a: pay, cls: 'left' }, have > 0 && { n: 'Gespart', a: have, cls: 'have' }].filter(Boolean);
   if (per && ui.xm) {
     /* Links ein Lernmonat mit denselben Beträgen wie im Bedarf (Wunsch: nicht auf die Sparmonate umgerechnet, ohne die Arbeit zwischen den Prüfungen). Rechts dieselben Beträge wie im Vergleich pro Monat, dort zählt alles mit. */
     const costs = fitBlocks(e.items.filter(i => i.r).map(i => ({ n: i.n || 'Neuer Posten', a: i.a })), francs(x.mon)), can = asideBlocks({ want: x.need, free: x.avg, gap: x.gap, move: 0 }), scale = size / Math.max(1, x.mon, can.reduce((n, b) => n + b.a, 0));
-    const less = [x.total > 0 && 'das Gesparte', wage > 0 && 'dein Lohn in dieser Zeit'].filter(Boolean).join(' und ');
+    const less = [x.total > 0 && 'das Gesparte', work > 0 && 'der Betrag aus der Arbeitszeit', pay > 0 && 'dein Lohn beim Lernen'].filter(Boolean).join(' und ');
     return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, top, tower('ex-braucht', 'Ein Lernmonat', x.mon, costs, scale, { exam: 'bedarf' }), tower('ex-kommt', 'Auf die Seite nötig', x.need, can, scale, { tab: 'plan', vy: '' }),
       h('p', { class: 'side' }, `Du sparst ${months(x.span)} lang für ${months(x.n)} Lernzeit${x.once ? ` und einmalig ${chf(x.once)}` : ''}.${less ? ` Abgezogen ist ${less}.` : ''}`)));
   }

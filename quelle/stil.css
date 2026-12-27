@@ -290,6 +290,7 @@ section[data-k="steuern"], section[data-k="vorschlag"] { margin-top: 14px; }
 .year.side { padding-top: 0; }
 .year.side .num { white-space: normal; }
 @media (max-width: 360px) { .steps > div { font-size: 10.5px; } .year { grid-template-columns: 76px repeat(3, minmax(0, 1fr)); gap: 5px; font-size: 14.5px; } .year .side, .year.side { font-size: 12.5px; } }
+@media (max-width: 480px) { .block { padding: 0 8px; gap: 4px; font-size: 14px; } }
 @media (max-width: 360px) { .block { padding: 0 8px; font-size: 13px; } }
 @media (min-width: 1000px) { .block { font-size: 16px; } }
 @media (min-width: 1200px) { .towers { gap: 20px; } }

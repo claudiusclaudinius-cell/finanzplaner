@@ -43,7 +43,7 @@ function morph(a, b) {
 
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['plan', 'Plan'], ['monat', 'Verlauf'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', xm: false, span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
+let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', xm: false, whole: false, span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -76,7 +76,7 @@ function stay(k, fn) {
 }
 function go(o) {
   const back = ui.menu;
-  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], opening: true }, o);
+  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], opening: true }, 'year' in o ? { whole: false } : null, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
   render(); if (!staying) { window.scrollTo(0, 0); $k('page').scrollTop = 0; }
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
@@ -432,10 +432,22 @@ function viewPlan() {
   if (from > 12) return { key: 'plan-vor-' + y, period, label: 'Deine Planung beginnt', number: showMonth(S.begin), word: true, sub: 'Vorher zählt nichts', body: h('section', {}, h('div', { class: 'list' }, beginCard()), h('div', { class: 'row' }, plainBtn('zum-beginn', `Zur Planung ${S.begin.slice(0, 4)}`, () => go({ year: S.begin.slice(0, 4) }), 'btn main'))) };
   if (!p && !broken && !S.plans[prevYear(y)]?.base && canFollow(S, y)) { startFollow(S, y); save(); return viewPlan(); }      // Das nächste Jahr übernimmt die Planung von selbst
   if (!p) return viewPlanStart(y, period);
+  const span = ui.part === 'uebersicht' ? wholeSpan(S) : null, parts = segments('part', ui.part, [['uebersicht', 'Übersicht'], ['posten', 'Posten'], ['vergleich', 'Bisher']], v => go({ part: v }));
+  const times = span && segments('zeit', ui.whole ? 'alles' : y, [...(span.years.includes(y) || ui.whole ? [] : [[y, y]]), ...span.years.map(z => [z, z]), ['alles', 'Ganze Zeit']], z => { if (z !== 'alles') return go({ year: z }); fillYears(span); go({ whole: true }); });
+  if (span && ui.whole) { fillYears(span); return viewWhole(span, [parts, times]); }
   const cat = id => S.cats.find(c => c.id === id), rows = planMonths(S, y), tot = k => rows.reduce((n, r) => n + r[k], 0), inn = tot('ein'), out = tot('aus'), inv = tot('anlage'), T = p.tax, taxes = T.a > 0 || T.s > 0, rest = inn - out - (rows[11].tax - T.s);
   const part = { uebersicht: planOverview, posten: planItems, vergleich: planCompare }[ui.part];
   return { key: 'plan-' + y + ui.part, period, label: (some ? `Übrig ${restOf(from)}` : 'Übrig im Jahr') + (taxes ? ', nach Steuerrückstellung' : ''), number: chf(rest - inv), sub: [['Einnahmen', chf(inn)], ['Ausgaben', chf(inn - rest)], inv > 0 && ['Zurücklegen', chf(inv)]],
-    top: segments('part', ui.part, [['uebersicht', 'Übersicht'], ['posten', 'Posten'], ['vergleich', 'Bisher']], v => go({ part: v })), body: part({ y, p, from, rows, T, taxes, rest, inv, cat }) };
+    top: [parts, times], body: part({ y, p, from, rows, T, taxes, rest, inv, cat }) };
+}
+/* Fehlende Folgejahre übernehmen die Planung des Vorjahres, wie beim Blättern */
+function fillYears(span) { let n = 0; for (const y of span.years) if (!S.plans[y] && canFollow(S, y)) { startFollow(S, y); n++; } if (n) save(); }
+/* Alle Planungen vom Beginn bis zum Lernbeginn zusammen. Geändert werden die Posten in den einzelnen Jahren. */
+function viewWhole(span, top) {
+  const w = wholePlan(S, span), text = monthSpan(span.first, span.last), left = w.inn - w.spent - w.inv, taxes = w.rows.some(r => r.tax > 0 || r.tax0 > 0), low = w.rows.reduce((a, b) => b.free < a.free ? b : a);
+  return { key: 'plan-alles', top, label: `Übrig ${text}${taxes ? ', nach Steuerrückstellung' : ''}`, number: chf(left), sub: [['Einnahmen', chf(w.inn)], ['Ausgaben', chf(w.spent)], w.inv > 0 && ['Zurücklegen', chf(w.inv)]], body: [
+    low.free < 0 && h('section', { 'data-k': 'low' }, noteCard('low', h('p', { class: 'warn' }, `Ende ${showMonth(low.y + '-' + String(low.m).padStart(2, '0'))} fehlen ${chf(-low.free)}${taxes ? ', nach Abzug der Steuerrückstellung' : ''}.`))),
+    planSpendCards(span.years[0], +span.first.slice(5), null, { x: w.spend, text }), previewCards(w.rows, taxes)] };
 }
 const upper = t => t[0].toUpperCase() + t.slice(1);
 const restOf = from => from === 12 ? 'im Dezember' : `${MONTHS[from - 1]} bis Dezember`;
@@ -500,7 +512,7 @@ function jobCard(p, T, cat, y) {
     }, true))));
 }
 function planOverview({ y, p, from, rows: all, T, taxes, rest, inv, cat }) {
-  const rows = all.filter(r => !r.off), start = `1. ${MONTHS[from - 1]}`, low = rows.reduce((a, b) => b.free < a.free ? b : a), max = Math.max(1, ...rows.map(r => r.free)), irregular = p.items.filter(i => cat(i.c).k === 'aus' && i.r !== 1 && !(taxes && i.c === 'steuern')).reduce((n, i) => n + yearSum(i, from), 0);
+  const rows = all.filter(r => !r.off), start = `1. ${MONTHS[from - 1]}`, low = rows.reduce((a, b) => b.free < a.free ? b : a), irregular = p.items.filter(i => cat(i.c).k === 'aus' && i.r !== 1 && !(taxes && i.c === 'steuern')).reduce((n, i) => n + yearSum(i, from), 0);
   return [low.free < 0 && h('section', { 'data-k': 'low' }, noteCard('low', h('p', { class: 'warn' }, `Ende ${MONTHS[low.m - 1]} fehlen ${chf(-low.free)}${taxes ? ', nach Abzug der Steuerrückstellung' : ''}.`), h('p', { class: 'side' }, from > 1 ? `Das ist der tiefste Stand ${restOf(from)}.` : 'Das ist der tiefste Stand im Jahr.'))),
     p.base && h('section', {}, followText(p, y)), learnNote(y, p, rows, T), jobCard(p, T, cat, y), h('div', {}, status('plan')), planSpendCards(y, from, T),
     h('section', { 'data-k': 'basis' }, h('h2', {}, 'Grundlagen'), h('div', { class: 'list' },
@@ -513,24 +525,32 @@ function planOverview({ y, p, from, rows: all, T, taxes, rest, inv, cat }) {
         p.base && !p.base.t && plainBtn('ptax-zurueck', `Wieder wie ${prevYear(y)}`, () => commit('ptax', () => { p.tax = { a: S.plans[prevYear(y)].tax.a, m: 1, s: planMonths(S, prevYear(y))[11].tax }; }), 'link')]),
       refCard('p-ref', 3, planGaps(S, y))), h('div', {}, status('ref-done')),
       irregular > 0 && h('p', { class: 'side', style: 'margin-top:14px' }, `Für Rechnungen, die nicht jeden Monat kommen, brauchst du im Schnitt ${chf(Math.ceil(irregular / rows.length))} pro Monat, ${chf(irregular)} ${from > 1 ? restOf(from) : 'im Jahr'}.`)),
-    h('section', { 'data-k': 'vorschau' }, h('h2', {}, 'Vorschau pro Monat'), h('p', {}, taxes ? 'Frei verfügbar am Monatsende, ohne das Geld für die Steuern.' : 'Kontostand am Monatsende.'), rows.some(r => r.owed > 0) && h('p', { class: 'side' }, 'Reicht ein Monat nicht für die ganze Sparrate, legst du dort weniger zurück und holst es später nach.'), h('div', { class: 'list' }, rows.map((r, i) => fold('pm-' + r.m, i, [line(MONTHS[r.m - 1], h('span', { class: r.free < 0 ? 'warn' : '' }, chf(r.free))), r.free < 0 ? h('span', { class: 'warn' }, `Es fehlen ${chf(-r.free)}`) : bar(r.free / max, false, 'Frei verfügbar')], () => [
-      pairs([['Einnahmen', exact(r.ein)], ['Ausgaben', exact(-r.aus)], r.anlage > 0 && ['Zurücklegen', exact(-r.anlage)], r.neutral > 0 && ['Umbuchungen', exact(-r.neutral)], ['Kontostand Ende Monat', exact(r.bal), 'sum'], taxes && ['Für Steuern reserviert', exact(r.tax)], taxes && ['Frei verfügbar', exact(r.free), 'sum']]),
-      pairs(p.items.map(i => [i, i.id === 'pruefung' ? r.exam : due(i, r.m)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(([i, a]) => [i.n || cat(i.c).n, exact(cat(i.c).k === 'ein' ? a : -a)]))])))),
+    previewCards(rows.map(r => ({ ...r, y })), taxes),
     h('section', { 'data-k': 'weg' }, p.base ? sure('plan-weg', `Planung ${y} zurücksetzen`, `Alle Änderungen für ${y} verwerfen und wieder die Planung ${prevYear(y)} übernehmen?`, 'Zurücksetzen', () => { startFollow(S, y); save(); go({}); }) : sure('plan-weg', `Planung ${y} löschen`, `Planung ${y} mit allen Posten löschen? Deine Buchungen bleiben erhalten.`, 'Löschen', () => { delete S.plans[y]; save(); go({}); }))];
+}
+/* Vorschau Monat für Monat, bei mehreren Jahren mit dem Jahr als Titel */
+function previewCards(rows, taxes) {
+  const max = Math.max(1, ...rows.map(r => r.free)), cat = id => S.cats.find(c => c.id === id), years = [...new Set(rows.map(r => r.y))], multi = years.length > 1;
+  const month = (r, i) => fold('pm-' + (multi ? r.y + '-' : '') + r.m, i, [line(MONTHS[r.m - 1], h('span', { class: r.free < 0 ? 'warn' : '' }, chf(r.free))), r.free < 0 ? h('span', { class: 'warn' }, `Es fehlen ${chf(-r.free)}`) : bar(r.free / max, false, 'Frei verfügbar')], () => [
+    pairs([['Einnahmen', exact(r.ein)], ['Ausgaben', exact(-r.aus)], r.anlage > 0 && ['Zurücklegen', exact(-r.anlage)], r.neutral > 0 && ['Umbuchungen', exact(-r.neutral)], ['Kontostand Ende Monat', exact(r.bal), 'sum'], taxes && ['Für Steuern reserviert', exact(r.tax)], taxes && ['Frei verfügbar', exact(r.free), 'sum']]),
+    pairs(S.plans[r.y].items.map(i => [i, i.id === 'pruefung' ? r.exam : due(i, r.m)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(([i, a]) => [i.n || cat(i.c).n, exact(cat(i.c).k === 'ein' ? a : -a)]))]);
+  return h('section', { 'data-k': 'vorschau' }, h('h2', {}, 'Vorschau pro Monat'), h('p', {}, taxes ? 'Frei verfügbar am Monatsende, ohne das Geld für die Steuern.' : 'Kontostand am Monatsende.'), rows.some(r => r.owed > 0) && h('p', { class: 'side' }, 'Reicht ein Monat nicht für die ganze Sparrate, legst du dort weniger zurück und holst es später nach.'),
+    years.map(y => [multi && h('h3', {}, y), h('div', { class: 'list', 'data-k': 'pv-' + y }, rows.filter(r => r.y === y).map(month))]));
 }
 /* Wofür wie viel geplant ist: Oberkategorie, darin Unterkategorien, darin die Posten */
 const rhythmText = (i, from) => { const a = firstDue(i, from) || i.m; return i.r === 12 ? `einmal, im ${MONTHS[i.m - 1]}` : RHYTHM.find(r => r[0] === i.r)[1] + (a > 1 || i.e < 12 ? `, ${MONTHS[a - 1]} bis ${MONTHS[i.e - 1]}` : ''); };
-function planSpendCards(y, from, T) {
-  const x = planSpend(S, y), per = a => chf(Math.round(a / x.months)), sum = l => l.reduce((n, [c]) => n + x.sum(c), 0), toItems = id => { go({ part: 'posten', open: id ? 'i-' + id : '' }); $k(id ? 'h-i-' + id : 'g-aus')?.scrollIntoView({ block: 'center' }); };
+function planSpendCards(y, from, T, whole) {
+  const x = whole ? whole.x : planSpend(S, y), per = a => chf(Math.round(a / x.months)), sum = l => l.reduce((n, [c]) => n + x.sum(c), 0), toItems = id => { go({ part: 'posten', open: id ? 'i-' + id : '' }); $k(id ? 'h-i-' + id : 'g-aus')?.scrollIntoView({ block: 'center' }); };
   const groups = catTree(c => x.sum(c) > 0).map(g => ({ ...g, a: sum(g.list) })).sort((p, q) => q.a - p.a), max = Math.max(1, ...groups.map(g => g.a));
   const head = (n, a) => [line(n, per(a)), bar(a / max, false, 'Anteil im Vergleich zur grössten Kategorie'), h('span', { class: 'side' }, `${Math.round(a / x.out * 100) || 'unter 1'} %, insgesamt ${chf(a)}`)];
-  const detail = c => { const own = x.items(c).find(z => z.i); return [pairs(x.items(c).map(({ i, a, set }) => set ? [[a > 0 ? 'Rückstellung' : 'Aus früherer Rückstellung', h('br'), h('span', { class: 'side' }, a > 0 ? 'bleibt Ende Jahr reserviert' : 'schon zurückgelegt')], chf(a)] : [[i.n || c.n, h('br'), h('span', { class: 'side' }, rhythmText(i, from))], i.r === 1 || i.r === 12 ? chf(i.a) : [chf(i.a), h('br'), h('span', { class: 'side' }, `insgesamt ${chf(a)}`)]])), own && plainBtn('ps-edit-' + c.id, 'Posten bearbeiten', () => toItems(own.i.id), 'link'),
+  const shares = p => p.length > 1 ? p.map(([z, a]) => `${z}: ${chf(a)}`).join(', ') : `nur ${p[0][0]}`;
+  const detail = c => { if (whole) return pairs(x.items(c).map(({ i, a, parts }) => [[i ? i.n || c.n : 'Rückstellung', h('br'), h('span', { class: 'side' }, shares(parts))], chf(a)])); const own = x.items(c).find(z => z.i); return [pairs(x.items(c).map(({ i, a, set }) => set ? [[a > 0 ? 'Rückstellung' : 'Aus früherer Rückstellung', h('br'), h('span', { class: 'side' }, a > 0 ? 'bleibt Ende Jahr reserviert' : 'schon zurückgelegt')], chf(a)] : [[i.n || c.n, h('br'), h('span', { class: 'side' }, rhythmText(i, from))], i.r === 1 || i.r === 12 ? chf(i.a) : [chf(i.a), h('br'), h('span', { class: 'side' }, `insgesamt ${chf(a)}`)]])), own && plainBtn('ps-edit-' + c.id, 'Posten bearbeiten', () => toItems(own.i.id), 'link'),
     x.items(c).some(z => z.set) && plainBtn('ps-tax', 'Rückstellung bearbeiten', () => { settle({ open: 'p-tax', shut: ui.open, sub: '' }); $k('h-p-tax')?.scrollIntoView({ block: 'center' }); }, 'link')]; };
   return h('section', { 'data-k': 'geplant' }, h('h2', {}, 'Geplante Ausgaben'), !groups.length ? h('p', {}, 'Noch keine Beträge eingetragen.') : [
-      h('div', { class: 'card pad in' }, pairs([['Im Schnitt pro Monat', per(x.out), 'sum'], [from > 1 ? upper(restOf(from)) : 'Im Jahr', chf(x.out)]])),
+      h('div', { class: 'card pad in' }, pairs([['Im Schnitt pro Monat', per(x.out), 'sum'], [whole ? whole.text : from > 1 ? upper(restOf(from)) : 'Im Jahr', chf(x.out)]]), whole && h('p', { class: 'side' }, 'Ändern kannst du die Posten in den einzelnen Jahren.')),
       h('div', { class: 'list', style: 'margin-top:10px' }, groups.map((g, i) => fold('ps-' + g.id, i + 1, head(g.id === OPEN ? 'Übriges' : g.n || catName(g.id), g.a), () => !g.sub ? detail(g.list[0][0])
         : h('div', { class: 'card group' }, [...g.list].sort((p, q) => x.sum(q[0]) - x.sum(p[0])).map(([c, n]) => fold('pk-' + c.id, 0, head(n, x.sum(c)), () => detail(c), true))))))],
-    x.open.length > 0 && h('p', { class: 'side', style: 'margin-top:14px' }, `${many(x.open.length, 'Posten', 'Posten')} noch ohne Betrag. `, plainBtn('ps-offen', 'Ergänzen', () => toItems(x.open[0].id), 'link')));
+    x.open.length > 0 && h('p', { class: 'side', style: 'margin-top:14px' }, `${many(x.open.length, 'Posten', 'Posten')} noch ohne Betrag. `, !whole && plainBtn('ps-offen', 'Ergänzen', () => toItems(x.open[0].id), 'link')));
 }
 function planItems({ y, p, from, T, cat }) {
   const { months, by: hints } = planHints(S, y), open = p.items.filter(i => !i.a && !follows(i) && hints.has(i.id)), span = months.length ? monthSpan(months[0], months.at(-1)) : '', srcOf = i => S.plans[prevYear(y)].items.find(o => o.id === i.f);

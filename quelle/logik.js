@@ -457,7 +457,7 @@ function due(i, m) {
   if (i.r === 12) return m === i.m ? i.a : 0;
   return m >= i.m && m <= i.e && (m - i.m) % i.r === 0 ? i.a : 0;
 }
-const yearSum = (i, from = 1) => { let n = 0; for (let m = from; m <= 12; m++) n += due(i, m); return n; };
+const yearSum = (i, from = 1, to = 12) => { let n = 0; for (let m = from; m <= to; m++) n += due(i, m); return n; };
 /* Beginn der Planung: s.begin = erster geplanter Monat, fehlt er, zählt jedes Jahr ganz. Davor gibt es kein Budget, keine Rückstellung und keinen Sparplan.
    Kontostand und Rückstellung am Anfang (start, tax.s) gelten im ersten Jahr für den Beginn statt für den 1. Januar.
    planFrom = erster geplanter Monat eines Jahres, 13 = das ganze Jahr liegt davor. */
@@ -536,18 +536,40 @@ function taxNext(s, now = thisMonth()) {
   const last = [now, shiftMonth(now, -1)].map(m => ({ m, a: acc.get(m)?.paid || 0 })).find(x => x.a) || null;
   return { bal, per: per(now) || per(from), last, ...(found || { m: '', a: 0, then: bal }), planned };
 }
-/* Geplante Ausgaben eines Jahres je Kategorie, mit den Posten dazu. Die Steuerrückstellung zählt mit: set = was davon Ende Jahr mehr reserviert ist als am Anfang, bei einer Zahlung aus alter Rückstellung negativ. open = Posten ohne Betrag. Monate vor dem Beginn der Planung zählen nicht. */
-function planSpend(s, y) {
+/* Geplante Ausgaben eines Jahres je Kategorie, mit den Posten dazu. Die Steuerrückstellung zählt mit: set = was davon Ende Jahr mehr reserviert ist als am Anfang, bei einer Zahlung aus alter Rückstellung negativ. open = Posten ohne Betrag. Monate vor dem Beginn der Planung zählen nicht, mit to auch die danach nicht. */
+function planSpend(s, y, to = 12) {
   const kind = new Map(s.cats.map(c => [c.id, c.k])), by = new Map(), from = planFrom(s, y), open = []; let out = 0;
   for (const i of s.plans[y].items) {
     if (kind.get(i.c) !== 'aus') continue;
-    const a = yearSum(i, from); if (!i.a && firstDue(i, from)) open.push(i); if (!a) continue;
+    const a = yearSum(i, from, to); if (!i.a && firstDue(i, from) && firstDue(i, from) <= to) open.push(i); if (!a) continue;
     const o = by.get(i.c) || { a: 0, items: [] }; o.a += a; o.items.push({ i, a }); by.set(i.c, o); out += a;
   }
-  const p = s.plans[y], set = from > 12 ? 0 : planMonths(s, y)[11].tax - p.tax.s, t = taxCat(s);
+  const p = s.plans[y], set = from > 12 ? 0 : planMonths(s, y)[to - 1].tax - p.tax.s, t = taxCat(s);
   if (set && t) { const o = by.get(t.id) || { a: 0, items: [] }; o.a += set; o.items.push({ set: true, a: set }); by.set(t.id, o); out += set; }
   for (const o of by.values()) o.items.sort((p, q) => q.a - p.a);
-  return { out, open, months: Math.max(1, 13 - from), sum: c => by.get(c.id)?.a || 0, items: c => by.get(c.id)?.items || [] };
+  return { out, open, months: Math.max(1, to + 1 - from), sum: c => by.get(c.id)?.a || 0, items: c => by.get(c.id)?.items || [] };
+}
+/* Die ganze Zeit vom Beginn der Planung bis zum Lernbeginn, wenn sie über ein Jahr hinausgeht, sonst null. Jahre ohne Planung müssen dem Vorjahr folgen können. */
+function wholeSpan(s) {
+  const e = s.exam; if (!e) return null;
+  const first = s.begin || e.from, last = shiftMonth(e.learn, -1), years = []; for (let y = +first.slice(0, 4); y <= +last.slice(0, 4); y++) years.push(String(y));
+  return years.length > 1 && hasPlan(s, years[0]) && years.every(y => !s.plans[y] || hasPlan(s, y)) ? { first, last, years } : null;
+}
+/* Die Planungen dieser Zeit zusammen: rows = Monate, tax = Veränderung der Rückstellung, spend wie planSpend. Posten, die das Folgejahr übernimmt, zählen als einer, parts = Betrag je Jahr. */
+function wholePlan(s, { first, last, years }) {
+  const rows = [], by = new Map(), root = new Map(), open = []; let out = 0;
+  for (const y of years) {
+    const from = y === years[0] ? +first.slice(5) : 1, to = y === last.slice(0, 4) ? +last.slice(5) : 12, all = planMonths(s, y), x = planSpend(s, y, to);
+    rows.push(...all.slice(from - 1, to).map(r => ({ ...r, y, tax0: r.m > 1 ? all[r.m - 2].tax : s.plans[y].tax.s })));
+    for (const i of s.plans[y].items) root.set(y + i.id, i.f && root.get(prevYear(y) + i.f) || y + i.id);
+    out += x.out; open.push(...x.open.filter(i => !follows(i)));
+    for (const c of s.cats) for (const z of x.items(c)) {
+      const o = by.get(c.id) || { a: 0, items: new Map() }, k = z.set ? 'set' : root.get(y + z.i.id), p = o.items.get(k) || { ...z, a: 0, parts: [] };
+      p.a += z.a; p.parts.push([y, z.a]); o.items.set(k, p); o.a += z.a; by.set(c.id, o);
+    }
+  }
+  const sum = f => rows.reduce((n, r) => n + f(r), 0), items = c => [...(by.get(c.id)?.items.values() || [])].sort((p, q) => q.a - p.a);
+  return { rows, inn: sum(r => r.ein), spent: sum(r => r.aus + r.tax - r.tax0), inv: sum(r => r.anlage), spend: { out, open, months: rows.length, sum: c => by.get(c.id)?.a || 0, items } };
 }
 /* Geplanter Betrag je Kategorie für einen Monat, oder null, wenn es für das Jahr keinen Plan gibt */
 function planBudget(s, month) {

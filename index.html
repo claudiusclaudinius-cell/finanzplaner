@@ -281,7 +281,7 @@ section[data-k="steuern"] { margin-top: 14px; }
 .steps > div { flex: 1; min-width: 0; text-align: center; color: var(--side); font-size: 12.5px; }
 .step { display: flex; flex-direction: column; justify-content: flex-end; height: 200px; margin: 0 -.3px 6px; }
 .step i { display: block; }
-.year { display: grid; grid-template-columns: minmax(84px, 1.1fr) repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; padding: 3px 0; }
+.year { display: grid; grid-template-columns: minmax(84px, 1.1fr) repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; padding: 3px 0; }
 [data-k="card-zu-steuern"] .track { background: color-mix(in srgb, var(--soft) 50%, var(--card)); }
 .year .num { text-align: right; }
 .year > :first-child { white-space: nowrap; }
@@ -289,7 +289,7 @@ section[data-k="steuern"] { margin-top: 14px; }
 .year .side { display: block; }
 .year.side { padding-top: 0; }
 .year.side .num { white-space: normal; }
-@media (max-width: 360px) { .steps > div { font-size: 10.5px; } .year { grid-template-columns: 76px repeat(3, minmax(0, 1fr)); gap: 5px; font-size: 14.5px; } .year .side, .year.side { font-size: 12.5px; } }
+@media (max-width: 360px) { .steps > div { font-size: 10.5px; } .year { grid-template-columns: 76px repeat(2, minmax(0, 1fr)); gap: 5px; font-size: 14.5px; } .year .side, .year.side { font-size: 12.5px; } }
 .rows .line { display: flex; justify-content: space-between; gap: 12px; }
 @media (max-width: 360px) { .block { padding: 0 8px; font-size: 13px; } }
 @media (min-width: 1000px) { .block { font-size: 16px; } }
@@ -2039,24 +2039,26 @@ function asideBlocks(v) {
   return [left > 0 && { n: 'Übrig', a: left, cls: 'left' }, v.gap > 0 && { n: 'Es fehlen', a: Math.min(v.gap, v.want), v: v.gap, cls: 'miss' }, v.move > 0 && { n: 'Eigene Konten', a: v.move, cls: 'own' }, covered > 0 && { n: v.gap > 0 ? 'Gedeckt' : 'Sparplan', a: covered, cls: 'have' }].filter(Boolean);
 }
 const twoTowers = (v, spend, aside, plan, saving) => { const sum = l => l.reduce((n, b) => n + b.a, 0), scale = (WIDE.matches ? 330 : 270) / Math.max(1, sum(spend), sum(aside));
-  return h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite', v.want + v.move, aside, scale, saving)); };
-/* Monate eines Jahres als eine Form: unten ausgeben, darüber, was auf die Seite kann. Was zum Sparplan fehlt, steht bewusst nicht hier, sondern oben und bei «Alle Jahre». «Vom Ersparten» nur, wenn ein Monat mehr kostet, als hereinkommt. */
+  return h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite', v.aside ?? v.want + v.move, aside, scale, saving)); };
+/* Monate eines Jahres als eine Form: unten ausgeben, darüber, was auf die Seite kann. Was zum Sparplan fehlt, steht bewusst nicht hier, sondern bei «Dein Ziel». «Vom Ersparten» nur, wenn ein Monat mehr kostet, als hereinkommt. */
 function monthSteps(rows) {
   const parts = r => [['miss', 'Vom Ersparten', Math.max(0, -r.free)], ['have', 'Auf die Seite', Math.max(0, r.free) + r.move], ['out', 'Ausgeben', Math.max(0, r.spend + Math.min(0, r.free))]];
   const list = rows.map(r => ({ m: r.m, p: parts(r) })), max = Math.max(1, ...list.map(r => r.p.reduce((n, x) => n + x[2], 0))), used = [2, 1, 0].filter(i => list.some(r => r.p[i][2] >= 100));
   return h('div', { class: 'card pad in' }, h('div', { class: 'keys' }, used.map(i => h('span', { class: 'key ' + list[0].p[i][0] }, list[0].p[i][1]))),
     h('div', { class: 'steps' }, list.map(r => h('div', { 'data-k': 'st-' + r.m, role: 'img', 'aria-label': `${showMonth(r.m)}: ${r.p.filter(x => x[2] >= 100).reverse().map(x => `${x[1]} ${chf(x[2])}`).join(', ')}` }, h('div', { class: 'step' }, r.p.map(([cls, , a]) => a > 0 && h('i', { class: cls, style: `height:${(a / max * 100).toFixed(3)}%` }))), h('span', {}, MON[+r.m.slice(5) - 1][1].slice(0, 3))))));
 }
+/* Ein Jahr: ausgeben und was auf die Seite kann. Der Abstand zum Sparplan steht einmal unter «Dein Ziel», für die ganze Zeit und pro Monat gerechnet wie im Vergleich pro Monat. */
 function viewCompareYear(v, all, top) {
-  const at0 = Math.max(0, all.findIndex(x => x.y === ui.vy)), x = all[at0], left = x.free - x.want, saving = { tab: 'pruefung', exam: 'stand' }, sum = k => all.reduce((n, z) => n + z[k], 0), per = (d, n) => francs(Math.abs(d) / n), whole = sum('free') - sum('want'), count = all.reduce((n, z) => n + z.rows.length, 0), each = v.first === all[0].first ? Math.abs(v.free - v.want) : per(whole, count);
-  const row = (k, name, side, a, b, d) => h('div', { class: 'year', 'data-k': 'vj-' + k }, h('span', {}, name, side && h('span', { class: 'side' }, side)), h('span', { class: 'num' }, plain(a)), h('span', { class: 'num' }, plain(b)), h('span', { class: 'num' + (d < 0 ? ' warn' : '') }, h('span', { class: 'side' }, d < 0 ? 'Es fehlen' : 'Übrig'), plain(Math.abs(d))));
+  const at0 = Math.max(0, all.findIndex(x => x.y === ui.vy)), x = all[at0], put = z => z.free + z.move, sum = f => all.reduce((n, z) => n + f(z), 0), need = sum(z => z.want), got = sum(z => z.free), gap = need - got, each = v.first === all[0].first ? Math.abs(v.free - v.want) : francs(Math.abs(gap) / sum(z => z.rows.length));
+  const row = (k, name, side, a, b) => h('div', { class: 'year', 'data-k': 'vj-' + k }, h('span', {}, name, side && h('span', { class: 'side' }, side)), h('span', { class: 'num' }, plain(a)), h('span', { class: 'num' }, plain(b)));
   const part = z => z.first.endsWith('-01') ? z.last.endsWith('-12') ? '' : `bis ${MONTHS[+z.last.slice(5) - 1]}` : z.last.endsWith('-12') ? `ab ${MONTHS[+z.first.slice(5) - 1]}` : `${MON[+z.first.slice(5) - 1][1]} bis ${MON[+z.last.slice(5) - 1][1]}`;
-  const picture = h('section', { 'data-k': 'zwei' }, twoTowers(x, spendBlocks(x), asideBlocks(x), { tab: 'planung', year: x.y, part: 'uebersicht' }, saving));
-  const rest = [h('section', { 'data-k': 'schritte' }, h('h2', {}, 'Monat für Monat'), monthSteps(x.rows)),
-    h('section', { 'data-k': 'jahre' }, h('h2', {}, all.length > 1 ? 'Alle Jahre' : 'Das Jahr'), h('div', { class: 'card pad in' }, h('div', { class: 'year side' }, h('span'), h('span', { class: 'num' }, 'Ausgeben'), h('span', { class: 'num' }, 'Auf die Seite'), h('span')),
-      all.map(z => row(z.y, z.y, part(z), z.spend, z.want + z.move, z.free - z.want)), all.length > 1 && row('alle', 'Zusammen', '', sum('spend'), sum('want') + sum('move'), whole),
-      h('p', { class: 'side', 'data-k': 'vj-monat' }, `${whole < 0 ? 'Zum Sparplan fehlen' : 'Übrig sind'} ${chf(each)} pro Monat.`)))];
-  return { key: 'vergleich-jahr', top, period: [x.y, n => { const to = all[at0 + n]; if (to) settle({ vy: to.y }); }], label: left < 0 ? 'Es fehlen in diesem Jahr' : 'Übrig in diesem Jahr', number: chf(Math.abs(left)), sub: [['Pro Monat', chf(per(left, x.rows.length))], ['Einnahmen', chf(x.inn)], ['Zeitraum', x.first === x.last ? MONTHS[+x.first.slice(5) - 1] : `${MONTHS[+x.first.slice(5) - 1]} bis ${MONTHS[+x.last.slice(5) - 1]}`]], body: split(picture, rest) || [picture, rest] };
+  const aside = [x.free < 0 && { n: 'Vom Ersparten', a: -x.free, cls: 'miss' }, x.move > 0 && { n: 'Eigene Konten', a: x.move, cls: 'own' }, x.free > 0 && { n: 'Zurücklegen', a: x.free, cls: 'have' }].filter(Boolean);
+  const picture = h('section', { 'data-k': 'zwei' }, twoTowers({ spend: x.spend, aside: put(x) }, spendBlocks(x), aside, { tab: 'planung', year: x.y, part: 'uebersicht' }, { tab: 'pruefung', exam: 'stand' }));
+  const goal = h('section', { 'data-k': 'ziel' }, h('h2', {}, 'Dein Ziel'), h('div', { class: 'card pad in rows' }, line(`Nötig bis ${showMonth(S.exam.learn)}`, plain(need)), bar(need ? got / need : 1, false, 'Anteil des Sparplans'),
+    h('div', { class: 'line' }, h('span', { class: 'side' }, 'Kommt zusammen'), h('span', { class: 'num' }, plain(got))), h('div', { class: 'line' + (gap > 0 ? ' warn' : '') }, h('span', {}, gap > 0 ? 'Es fehlen' : 'Übrig'), h('span', { class: 'num' }, plain(Math.abs(gap)))), h('div', { class: 'line' + (gap > 0 ? ' warn' : '') }, h('span', {}, 'Pro Monat gerechnet'), h('span', { class: 'num' }, plain(each)))));
+  const steps = h('section', { 'data-k': 'schritte' }, h('h2', {}, 'Monat für Monat'), monthSteps(x.rows)), years = h('section', { 'data-k': 'jahre' }, h('h2', {}, all.length > 1 ? 'Alle Jahre' : 'Das Jahr'), h('div', { class: 'card pad in' }, h('div', { class: 'year side' }, h('span'), h('span', { class: 'num' }, 'Ausgeben'), h('span', { class: 'num' }, 'Auf die Seite')),
+    all.map(z => row(z.y, z.y, part(z), z.spend, put(z))), all.length > 1 && row('alle', 'Zusammen', '', sum(z => z.spend), sum(put))));
+  return { key: 'vergleich-jahr', top, period: [x.y, n => { const to = all[at0 + n]; if (to) settle({ vy: to.y }); }], label: put(x) < 0 ? 'Brauchst du vom Ersparten' : 'Kannst du auf die Seite legen', number: chf(Math.abs(put(x))), sub: `Einnahmen ${chf(x.inn)}, ${monthSpan(x.first, x.last)}`, body: split([picture, goal], [steps, years]) || [picture, steps, years, goal] };
 }
 const monthWhole = m => isWhole(firstDay(S), dataTill(S), spanOf('monat', m));
 function viewCompare() {

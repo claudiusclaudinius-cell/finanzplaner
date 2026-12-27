@@ -20,8 +20,8 @@ A.equal(r.dez.done,false);A.deepEqual(r.dez.better,[]);A.deepEqual(r.bud.worse[1
 A.deepEqual(r.plan,['einkauf']);A.deepEqual(r.woche,[7000,false,10000]);A.deepEqual(r.wo,['2026-12-14','2026-12-14','2026-12-28','2027-03-29']);
 // Ansichten
 await S(()=>{S.plans={};S.cats.find(c=>c.id==='restaurant').b=0;save();go({tab:'start'})});await w();let t=await body();A(/Sparziel festlegen/.test(t));A(/Stand 13. Dezember, vor 3 Tagen/.test(t));A(!/Rückblick|üblich|Seit Juli|Hier kannst/.test(t),t);
-await S(()=>go({tab:'monat',scope:'monat',month:'2026-11'}));t=await body();A(/Mehr als üblich\s+CHF\s300/.test(t),t);A(/4 statt 2 Buchungen/.test(t));A(!/Zusammen/.test(t));await k('h-r-restaurant').click();await w();t=await body();A(/Restaurant A, 3 Mal/.test(t));A(/Das lief gut/.test(t));
-await S(()=>go({tab:'monat',scope:'monat',month:'2026-12'}));A(/Bisher ausgegeben\s+CHF\s10/.test(await body()));A(/Noch nicht vollständig, importiert bis 13. Dezember/.test(await body()));
+await S(()=>go({tab:'monat',scope:'monat',month:'2026-11'}));t=await body();A(/Mehr als üblich\s+CHF\s700/.test(t),t);A(/4 statt 2 Buchungen/.test(t));A(!/Zusammen/.test(t));await k('h-r-restaurant').click();await w();t=await body();A(/Restaurant A, 3 Mal/.test(t));A(/Das lief gut/.test(t));
+await S(()=>go({tab:'monat',scope:'monat',month:'2026-12'}));A(/Bisher ausgegeben\s+CHF\s1'009/.test(await body()));A(/Noch nicht vollständig, importiert bis 13. Dezember/.test(await body()));
 // Sparziel
 await S(()=>{S.exam={...newExam(emptyState(),'2026-12'),rate:50000,items:[{id:'a',n:'a',a:1200000,r:0}]};setFlow(S.exam,{},'2027-12');go({tab:'start'})});t=await body();A(/Noch nicht auf Kurs/.test(t));A(/Nötig: CHF\s1'000 pro Monat/.test(t),t);await S(()=>go({tab:'monat',scope:'monat',month:'2026-11'}));t=await body();A(/Zusammen CHF\s400, fürs Ziel fehlen CHF\s500/.test(t),t);await S(()=>go({tab:'start'}));
 await S(()=>{S.exam.rate=100000;render()});A(/Auf Kurs/.test(await body()));await S(()=>go({tab:'monat',scope:'monat'}));A(!/fürs Ziel fehlen/.test(await body()));

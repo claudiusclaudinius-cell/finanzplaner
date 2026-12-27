@@ -71,11 +71,11 @@ function viewMonths() {
   return { key: 'alle', top: scopeTabs(), foot: dataAge()?.text, label: 'Im Schnitt pro Monat ausgegeben', number: chf(per(x.out)), sub: `${whole.length ? monthSpan(whole[0], whole.at(-1)) : 'Noch kein ganzer Monat'}, zusammen ${chf(x.out)}`,
     body: split([usage, choice], months) || [months, usage, choice] };
 }
-/* Wofür: eine Säule mit den Oberkategorien. Antippen zeigt darunter Unterkategorien und Händler. */
+/* Wofür: eine Säule mit den Oberkategorien, jede mindestens so hoch, dass man sie gut trifft. Antippen zeigt darunter Unterkategorien und Händler. */
 function usageCard(x, per) {
   const sum = (l, f) => l.reduce((n, [c]) => n + f(c), 0), groups = catTree(c => Math.abs(x.spent(c)) >= 50 || x.tx(c).length > 0).map(g => ({ ...g, n: g.id === OPEN ? 'Nicht zugeordnet' : g.n || catName(g.id), a: sum(g.list, x.spent) })).filter(g => per(g.a) >= 100).sort((p, q) => p.a - q.a);
   if (!groups.length) return h('section', { 'data-k': 'wofuer' }, h('h2', {}, 'Wofür, pro Monat'), h('p', {}, 'In dieser Zeit gibt es keine Ausgaben.'));
-  const hs = blockHeights(groups, 300 / groups.reduce((n, g) => n + g.a, 0)), on = groups.find(g => 'se-' + g.id === ui.open);
+  const all = groups.reduce((n, g) => n + g.a, 0), hs = groups.map(g => 44 + 170 * g.a / all), on = groups.find(g => 'se-' + g.id === ui.open);
   const more = (key, tx) => tx.length > 0 && plainBtn('se-alle-' + key, key === OPEN ? 'Buchungen zuordnen' : 'Alle Buchungen ansehen', () => go({ tab: 'buchungen', cat: key, q: '', span: 'seit' }), 'link');
   const detail = g => h('div', { class: 'detail', 'data-k': 'detail-' + g.id }, line(g.n, chf(g.a)), h('p', { class: 'side' }, `Zusammen in dieser Zeit, ${Math.round(g.a / x.out * 100) || 'unter 1'} % aller Ausgaben`),
     g.sub ? h('div', { class: 'card group' }, [...g.list].sort((p, q) => x.spent(q[0]) - x.spent(p[0])).map(([c, n]) => fold('sk-' + c.id, 0, line(n, chf(x.spent(c))), () => [placePairs(x.tx(c), 8, x.est(c)), more(c.id, x.tx(c))], true))) : placePairs(x.tx(g.list[0][0]), 8, x.est(g.list[0][0])),

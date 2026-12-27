@@ -40,7 +40,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 14;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung, 13: Regeln nur für Eingänge, 14: Beginn der Planung
+const DATA_V = 15;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung, 13: Regeln nur für Eingänge, 14: Beginn der Planung, 15: Planung folgt dem Vorjahr
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -596,7 +596,60 @@ const INSTEAD = { reisen: 'freizeit', mittag: 'restaurant', oev: 'verkehr', arbe
 const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || INSTEAD[c] || c, ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
 /* Laufende Posten ins nächste Jahr mitnehmen: beendete und der anteilige erste Lohn fallen weg, unterjährig begonnene laufen ab Januar */
-const nextItems = items => items.filter(i => i.id !== 'pruefung' && !(i.r === 12 && i.c === 'lohn' && /^Lohn netto, ab \d/.test(i.n)) && (i.r === 12 || i.e === 12)).map(({ id, ...i }) => i.r === 12 ? i : { ...i, m: (i.m - 1) % i.r + 1 });
+const ONCE_ITEMS = ['Mietkaution', 'Umzug und Einrichtung'], isFirstPay = i => i.r === 12 && i.c === 'lohn' && /^Lohn netto, ab \d/.test(i.n);
+const carries = i => i.id !== 'pruefung' && !ONCE_ITEMS.includes(i.n) && !isFirstPay(i) && (i.r === 12 || i.e === 12);
+const inNextYear = ({ n, c, a, r, m, e }) => ({ n, c, a, r, m: r === 12 ? m : (m - 1) % r + 1, e });
+const nextItems = items => items.filter(carries).map(inNextYear);
+
+/* ---------- Planung, die dem Vorjahr folgt ----------
+   p.base = { s, t }: Dieses Jahr übernimmt die Planung des Vorjahres, s und t: auch Kontostand und Steuerrückstellung. p.gone = Posten des Vorjahres, die hier entfernt wurden.
+   Posten: f = Kennung des Postens im Vorjahr. Ohne own folgt er jeder Änderung dort, mit own wurde er für dieses Jahr angepasst und bleibt.
+   Was folgt, wird bei jedem Laden und Speichern neu berechnet. FOLLOWED merkt sich den letzten berechneten Stand und erkennt daran, was seither von Hand geändert wurde. */
+const FOLLOWED = new WeakMap(), sameAs = x => JSON.stringify(x), itemKey = ({ n, c, a, r, m, e }) => sameAs([n, c, a, r, m, e]);
+const follows = i => !!i.f && !i.own;
+const prevYear = y => String(y - 1);
+const canFollow = (s, y) => !s.plans[y] && hasPlan(s, prevYear(y)) && planFrom(s, y) <= 12;
+function startFollow(s, y) {
+  s.plans[y] = { start: 0, goal: 0, tax: noTax(), items: [], base: { s: true, t: true }, gone: [] };
+  followPlans(s); if (s.exam) linkPlan(s);
+}
+function followPlans(s) {
+  for (const y of Object.keys(s.plans).sort()) {
+    const p = s.plans[y], prev = s.plans[prevYear(y)], was = FOLLOWED.get(p); if (!p.base) continue;
+    if (was) {
+      if (p.start !== was.start) p.base.s = false;
+      if (sameAs(p.tax) !== was.tax) p.base.t = false;
+      for (const i of p.items) if (follows(i) && FOLLOWED.has(i) && FOLLOWED.get(i) !== itemKey(i)) i.own = true;
+    }
+    if (!prev) {      // Das Vorjahr wurde gelöscht: Unverändertes geht mit, Angepasstes bleibt als eigene Planung
+      if (p.base.s && p.base.t && !p.gone.length && p.items.every(i => follows(i) || i.id === 'pruefung')) delete s.plans[y];
+      else { delete p.base; delete p.gone; for (const i of p.items) { delete i.f; delete i.own; } }
+      continue;
+    }
+    const src = new Map(prev.items.map(i => [i.id, i])), have = new Set(p.items.map(i => i.f).filter(Boolean));
+    p.gone = [...new Set([...p.gone, ...(was ? was.ids.filter(id => !have.has(id)) : [])])].filter(id => src.has(id) && carries(src.get(id)) && !have.has(id));
+    p.items = p.items.filter(i => {
+      if (!i.f) return true;
+      const o = src.get(i.f);
+      if (!o) { if (!i.own) return false; delete i.f; delete i.own; return true; }
+      const want = inNextYear(o);
+      if (!i.own) { if (!carries(o)) return false; Object.assign(i, want); } else if (carries(o) && itemKey(want) === itemKey(i)) delete i.own;
+      return true;
+    });
+    for (const o of prev.items) if (carries(o) && !have.has(o.id) && !p.gone.includes(o.id)) p.items.push({ id: o.id + '-' + y, ...inNextYear(o), f: o.id });
+    const end = planMonths(s, prevYear(y))[11], tax = { a: prev.tax.a, m: 1, s: end.tax };
+    if (p.base.s) p.start = end.bal; else if (p.start === end.bal) p.base.s = true;
+    if (p.base.t) p.tax = tax; else if (sameAs(p.tax) === sameAs(tax)) p.base.t = true;
+    for (const i of p.items) if (i.f) FOLLOWED.set(i, itemKey(i));
+    FOLLOWED.set(p, { start: p.start, tax: sameAs(p.tax), ids: p.items.map(i => i.f).filter(Boolean) });
+  }
+}
+/* Posten des Vorjahres, die in diesem Jahr nicht vorkommen: einmalige, beendete und hier entfernte */
+const notCarried = (s, y) => { const p = s.plans[y], have = new Set(p.items.map(i => i.f)); return p.base ? s.plans[prevYear(y)].items.filter(i => i.id !== 'pruefung' && !isFirstPay(i) && !have.has(i.id) && (i.a > 0 || p.gone.includes(i.id))) : []; };
+function carryOver(s, y, i) {
+  const p = s.plans[y]; p.gone = p.gone.filter(id => id !== i.id);
+  p.items.push({ id: i.id + '-' + y, ...(carries(i) ? inNextYear(i) : { n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e }), f: i.id, own: true });
+}
 
 /* Alltag aus den Buchungen, Einnahmen und Fixkosten als leere Posten zum Ausfüllen */
 const FIXED = ['wohnen', 'gesundheit', 'versicherung', 'telekom', 'steuern', 'gebuehren'];      // gilt, solange sie keine Oberkategorie haben
@@ -697,7 +750,6 @@ function examRoom(s, now = thisMonth()) {
 /* Prognose: Was bleibt in jedem Monat bis zum Lernbeginn übrig, und wie viel kommt zusammen, wenn alles davon zurückgelegt wird?
    Übrig = Einnahmen minus Ausgaben, Umbuchungen und Steuerrückstellung, vor Sparrate und Anlegen. Der Kontostand zählt nicht mit.
    Jahre ohne eigene Planung mit Lohn führen das Jahr davor fort, ohne einmalige Posten (guess = Vorlage). null, solange kein Lohn geplant ist. */
-const ONCE_ITEMS = ['Mietkaution', 'Umzug und Einrichtung'];
 function savePlan(s, now = thisMonth()) {
   const e = s.exam; let first = [now, e.from, s.begin || ''].sort().at(-1); const wage = p => p.items.some(i => i.c === 'lohn' && i.a > 0), plans = { ...s.plans }, z = { ...s, plans }, from = new Map(), rows = [];
   let base = Object.keys(plans).filter(y => y < first.slice(0, 4) && wage(plans[y])).sort().at(-1);
@@ -705,7 +757,7 @@ function savePlan(s, now = thisMonth()) {
   if (base) for (let y = +base + 1; y < +first.slice(0, 4); y++) extend(String(y));
   function extend(y) {
     const prev = String(y - 1), o = plans[prev], end = planMonths(z, prev)[11];
-    plans[y] = { start: end.bal, goal: 0, tax: { a: o.tax.a, m: 1, s: end.tax }, items: nextItems(o.items).filter(i => !ONCE_ITEMS.includes(i.n)).map((i, n) => ({ id: 'f' + n, ...i })) }; from.set(y, from.get(prev) || prev);
+    plans[y] = { start: end.bal, goal: 0, tax: { a: o.tax.a, m: 1, s: end.tax }, items: nextItems(o.items).map((i, n) => ({ id: 'f' + n, ...i })) }; from.set(y, from.get(prev) || prev);
   }
   for (let m = first; m < e.learn; m = shiftMonth(m, 1)) {
     const y = m.slice(0, 4), n = +m.slice(5);
@@ -716,7 +768,7 @@ function savePlan(s, now = thisMonth()) {
   if (!rows.length) return null;
   /* Was diesen Monat schon überwiesen ist, steckt im bisher Gesparten */
   const x = examStatus(s, now), sum = rows.reduce((n, r) => n + r.free, 0), paid = rows[0].m === now ? x.paid : 0, used = [...new Set(rows.map(r => r.guess || r.m.slice(0, 4)))];
-  return { rows, avg: Math.floor(sum / rows.length), total: x.total, proj: x.total + sum - Math.min(paid, Math.max(0, rows[0].free)), target: x.target, open: used.map(y => [y, planSpend(s, y).open.length]).filter(o => o[1]), guess: rows.find(r => r.guess) };
+  return { rows, avg: Math.floor(sum / rows.length), total: x.total, proj: x.total + sum - Math.min(paid, Math.max(0, rows[0].free)), target: x.target, open: used.map(y => [y, planSpend(s, y).open.filter(i => !follows(i)).length]).filter(o => o[1]), guess: rows.find(r => r.guess) };
 }
 /* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;
@@ -933,8 +985,10 @@ function checkState(o) {
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
   const cats = cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v));
   const start = { exam }; setBegin(start, o.v < 14 ? BEGIN : isMonth(o.begin) ? o.begin : ''); if (o.v >= 14 && exam) exam.from = o.exam.from;      // nur beim Umstieg geht der Sparstart mit
-  return { v: DATA_V, tx, trips, home, ...(start.begin ? { begin: start.begin } : {}), ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
-    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e })) }])), rules: o.rules.map(r => { const l = readShares(r.s); return cleanRule(cats, { w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}), ...(r.d === 'in' ? { d: 'in' } : {}), ...(l && r.d !== 'in' ? { s: l } : {}) }); }), imports, cats };
+  const state = { v: DATA_V, tx, trips, home, ...(start.begin ? { begin: start.begin } : {}), ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
+    plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e, ...(q.base && str(i.f) ? { f: i.f, ...(i.own === true ? { own: true } : {}) } : {}) })),
+      ...(q.base ? { base: { s: q.base.s === true, t: q.base.t === true }, gone: (Array.isArray(q.gone) ? q.gone : []).filter(str) } : {}) }])), rules: o.rules.map(r => { const l = readShares(r.s); return cleanRule(cats, { w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}), ...(r.d === 'in' ? { d: 'in' } : {}), ...(l && r.d !== 'in' ? { s: l } : {}) }); }), imports, cats };
+  followPlans(state); return state;
 }
 let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
 let afterSave = null;                                     // Abgleich, nur in der Web-App
@@ -968,6 +1022,7 @@ function jump() {
   ui.month = last ? last.slice(0, 7) : thisMonth(); ui.week = weekOf(last || today());
 }
 function save() {
+  followPlans(S);
   if (demo || broken) return demo;
   try { const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); if (localStorage.getItem(KEY) !== raw) throw new Error(); lastRaw = raw; error = ''; afterSave?.(); return true; }
   catch { error = 'Achtung: Der Browser konnte die letzte Änderung nicht speichern. Bitte jetzt unter «Einstellungen» eine Sicherung speichern.'; return false; }

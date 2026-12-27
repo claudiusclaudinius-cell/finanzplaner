@@ -10,7 +10,7 @@ await file('import','s0.png');A(/kein Kontoauszug/.test(await body()));
 // falsches Format: Fehler neben dem Knopf
 require('fs').writeFileSync('x.zip','a');await file('import','x.zip');A(/ZIP-Datei zuerst/.test(await k('st-import').innerText()));
 // Budget: Fehler, Fokus, Komma
-await S(()=>go({tab:'monat',month:'2026-12'}));await k('h-m-fix').click();await w();await k('h-m-wohnen').click();await w();await k('b-wohnen').fill('abc');await p.keyboard.press('Tab');await w();
+await S(()=>go({tab:'monat',scope:'monat',month:'2026-12'}));await k('h-m-fix').click();await w();await k('h-m-wohnen').click();await w();await k('b-wohnen').fill('abc');await p.keyboard.press('Tab');await w();
 A.equal(await k('b-wohnen').getAttribute('aria-invalid'),'true');A.equal(await S(()=>document.activeElement.dataset.k),'b-wohnen');A.equal(await k('b-wohnen').inputValue(),'abc');
 await k('b-wohnen').fill('1400,50');await p.keyboard.press('Tab');await w();A.equal(await S(()=>S.cats.find(c=>c.id=='wohnen').b),140050);A.equal(await k('b-wohnen').inputValue(),"1'400.50");A.equal(await k('st-b-wohnen').innerText(),'Gespeichert');A.equal(await k('b-wohnen').getAttribute('aria-invalid'),null);
 A(/CHF\s100 über Budget/.test(await body()));A.equal(await k('card-m-wohnen').locator('.track.over').count(),1);await w(3100);A.equal(await k('st-b-wohnen').innerText(),'');
@@ -22,7 +22,7 @@ await k('sort').click();await w();await k('sort-gross').click();await w();A(/Loh
 await k('sort').click();await p.keyboard.press('Escape');await w();A.equal(await S(()=>ui.pop+document.activeElement.dataset.k),'sort');
 await k('span-alle').click();await w();A(/9 Buchungen/.test(await body()));A.equal(await k('period').count(),0);
 // Menü
-await S(()=>go({tab:'monat',scope:'alle'}));await nav('monat');A(/November 2026/.test(await body()));A.equal(await S(()=>document.querySelector('.drawer').inert),true);
+await S(()=>go({tab:'monat',scope:'alle'}));await nav('monat');A(/Monat für Monat/.test(await body()));A.equal(await S(()=>document.querySelector('.drawer').inert),true);
 await nav('einstellungen');const [d]=await Promise.all([p.waitForEvent('download'),k('sich').click()]);await d.saveAs('bak3.json');await w();A(/In den Downloads/.test(await body()));
 const all=()=>S(()=>JSON.stringify([S.tx.map(t=>[t.d,t.t,t.a,t.c,t.i]),S.cats,S.rules,Object.values(S.plans).map(q=>q.items.length)]));const was=await all();
 await k('cat-add').click();await w();A(/Bitte einen Namen/.test(await body()));await k('cat-neu').fill('Haustier');await k('cat-add').click();await w();A(await S(()=>S.cats.some(c=>c.n=='Haustier'&&c.k=='aus')));A.equal(await k('cat-neu').inputValue(),'');

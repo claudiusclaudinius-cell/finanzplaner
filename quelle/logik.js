@@ -790,10 +790,12 @@ function examRoom(s, now = thisMonth()) {
 /* Prognose: Was bleibt in jedem Monat bis zum Lernbeginn übrig, und wie viel kommt zusammen, wenn alles davon zurückgelegt wird?
    Übrig = Einnahmen minus Ausgaben, Umbuchungen und Steuerrückstellung, vor Sparrate und Anlegen. Der Kontostand zählt nicht mit.
    Jahre ohne eigene Planung mit Lohn führen das Jahr davor fort, ohne einmalige Posten (guess = Vorlage). null, solange kein Lohn geplant ist. */
+/* Posten, die in diesem Monat fällig sind, aber nicht jeden Monat */
+const rareItems = (s, p, n) => p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k));
 /* Ein Monat aus der Jahresplanung. tax = Veränderung der Steuerrückstellung, free = was auf die Seite kann */
 function planRow(s, m) {
   const y = m.slice(0, 4), n = +m.slice(5), p = s.plans[y], all = planMonths(s, y), r = all[n - 1], tax = r.tax - (n > 1 ? all[n - 2].tax : p.tax.s);
-  return { m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, by: new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, p.items.reduce((z, i) => i.c === c.id ? z + due(i, n) : z, 0)])) };
+  return { m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, by: new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, p.items.reduce((z, i) => i.c === c.id ? z + due(i, n) : z, 0)])), rare: rareItems(s, p, n) };
 }
 function savePlan(s, now = thisMonth()) {
   const e = s.exam; let first = [now, e.from, s.begin || ''].sort().at(-1); const wage = p => p.items.some(i => i.c === 'lohn' && i.a > 0), plans = { ...s.plans }, z = { ...s, plans }, from = new Map(), rows = [];
@@ -805,10 +807,9 @@ function savePlan(s, now = thisMonth()) {
     plans[y] = { start: end.bal, goal: 0, tax: { a: o.tax.a, m: 1, s: end.tax }, items: nextItems(o.items).map((i, n) => ({ id: 'f' + n, ...i })) }; from.set(y, from.get(prev) || prev);
   }
   for (let m = first; m < e.learn; m = shiftMonth(m, 1)) {
-    const y = m.slice(0, 4), n = +m.slice(5);
+    const y = m.slice(0, 4);
     if (!from.has(y) && !(plans[y] && wage(plans[y]))) extend(y);
-    const p = plans[y];
-    rows.push({ ...planRow(z, m), guess: from.get(y), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
+    rows.push({ ...planRow(z, m), guess: from.get(y) });
   }
   if (!rows.length) return null;
   /* Was diesen Monat schon überwiesen ist, steckt im bisher Gesparten */
@@ -869,9 +870,44 @@ function outlook(s, from) {
   for (let m = from; m <= end; m = shiftMonth(m, 1)) {
     const r = saved.get(m) || (planBudget(s, m) && planRow(s, m)); if (!r) continue;
     const by = new Map(r.by); if (t) by.set(t.id, by.get(t.id) + r.tax);
-    out.set(m, { m, inn: r.inn, spend: r.out + r.tax, move: r.move, free: r.free, by });
+    out.set(m, { m, inn: r.inn, spend: r.out + r.tax, move: r.move, free: r.free, by, rare: r.rare });
   }
   return out;
+}
+/* Grosse Beträge eines Monats, die nicht jeden Monat vorkommen, getrennt nach Einnahmen und Ausgaben, grösste zuerst.
+   Geplant: Posten mit anderem Rhythmus als monatlich und die nächste Steuerrechnung. Gebucht: jede Buchung ab BIG_TX, die aus dem Rahmen der anderen Monate fällt.
+   Eintrag: { n, a, t = Buchung, i = geplanter Posten, tax = kommt aus der Steuerrückstellung }. Mit t und i: gebucht wie geplant. */
+const BIG_PLAN = 10000, BIG_TX = 20000;
+function bigAmounts(s, m) {
+  const y = m.slice(0, 4), row = outlook(s, m).get(m), own = planBudget(s, m) ? s.plans[y] : null, n = +m.slice(5), cat = id => s.cats.find(c => c.id === id), near = (a, b) => Math.abs(a - b) <= b * 0.3;
+  const steady = own ? own.items.filter(i => i.r === 1 && due(i, n)) : [], rare = own ? rareItems(s, own, n) : row?.rare || [], paid = steady.some(i => i.c === 'lohn');
+  /* Ein einmaliger Lohn ohne regelmässigen daneben ist der Lohn dieses Monats, zum Beispiel der anteilige erste */
+  const wage = i => i.c === 'lohn' && (isFirstPay(i) || own && !paid), reserve = own ? taxAccount(s, m).get(m)?.used > 0 || own.tax.a > 0 || own.tax.s > 0 : true;
+  const plan = rare.filter(i => i.a >= BIG_PLAN && !wage(i)).map(i => ({ n: i.n || cat(i.c).n, a: i.a, i, c: cat(i.c), tax: i.c === 'steuern' && reserve })), bill = taxNext(s);
+  if (row && bill && !bill.planned && bill.m === m && bill.a >= BIG_PLAN && taxCat(s)) plan.push({ n: 'Steuerrechnung', a: bill.a, c: taxCat(s), tax: true });
+  /* Die übrigen ganzen Monate, höchstens ein halbes Jahr entfernt */
+  const list = booked(s).filter(t => t.d.startsWith(m)), others = wholeMonths(s, shiftMonth(m, -6)).filter(x => x !== m && x <= shiftMonth(m, 6)), by = new Map(others.map(x => [x, []])), kind = new Map();
+  if (list.length) for (const t of booked(s)) by.get(t.d.slice(0, 7))?.push([catOf(s, t), t.a]);
+  const mid = l => l.sort((a, b) => a - b)[Math.floor((l.length - 1) / 2)] || 0, per = f => mid([...by.values()].map(f)), monthly = steady.concat(own ? own.items.filter(i => wage(i) && due(i, n)) : []);
+  const odd = t => {
+    const c = catOf(s, t), a = Math.abs(t.a); if (a < BIG_TX || !['ein', 'aus'].includes(c.k)) return false;
+    if (c.k === 'aus' && t.a > 0 || c.id === 'steuern') return true;   // Rückzahlung oder Steuerrechnung
+    /* Alltag: deutlich mehr, als sonst im ganzen Monat für diese Kategorie anfällt */
+    if (c.k === 'aus' && !isFixed(c)) return (others.length > 0 || own) && a >= 1.5 * Math.max(per(l => l.reduce((z, [k, v]) => k === c ? z - v : z, 0)), monthly.reduce((z, i) => i.c === c.id ? z + i.a : z, 0));
+    /* Lohn und Fixkosten: üblich ist, was in ähnlicher Höhe auch sonst jeden Monat gebucht oder jeden Monat geplant ist */
+    if (!others.length && !own) return false;
+    const seen = kind.get(c.id) || [], same = v => Math.sign(v) === Math.sign(t.a) && near(Math.abs(v), a), usual = Math.max(per(l => l.filter(([k, v]) => k === c && same(v)).length), monthly.filter(i => i.c === c.id && near(a, i.a)).length);
+    kind.set(c.id, [...seen, t.a]); return seen.filter(same).length >= usual;
+  };
+  const found = list.filter(odd).map(t => ({ n: guessWord(t.t) || t.t || 'Ohne Text', a: Math.abs(t.a), t, c: catOf(s, t), plus: t.a > 0 })), rest = list.filter(t => !found.some(f => f.t === t));
+  for (const p of plan) {
+    const fits = t => catOf(s, t) === p.c && Math.sign(t.a) === (p.c.k === 'ein' ? 1 : -1) && near(Math.abs(t.a), p.a), hit = found.filter(f => !f.i && !f.own && fits(f.t)).sort((q, r) => Math.abs(q.a - p.a) - Math.abs(r.a - p.a))[0];
+    if (hit) { Object.assign(hit, { n: p.n, i: p.i, own: p.a, tax: p.tax }); continue; }
+    const t = rest.find(fits); if (t) { rest.splice(rest.indexOf(t), 1); found.push({ ...p, a: Math.abs(t.a), own: p.a, t }); } else found.push(p);
+  }
+  for (const f of found) if (f.t && f.c.id === 'steuern' && f.t.a < 0 && taxAccount(s, m).get(m)?.used > 0) f.tax = true;
+  const sort = l => l.sort((p, q) => q.a - p.a), inn = f => f.t ? f.t.a > 0 : f.c.k === 'ein';
+  return { inn: sort(found.filter(inn)), out: sort(found.filter(f => !inn(f))) };
 }
 /* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;

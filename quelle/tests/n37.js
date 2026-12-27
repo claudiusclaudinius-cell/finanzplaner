@@ -6,7 +6,7 @@ for(const [m,l] of Object.entries(M))l.forEach((a,i)=>{if(!a)return;const teile=
 for(const m of ['07','08','09','10','11'])addTx(S.tx,[{d:`2026-${m}-28`,t:'Lohn Muster',a:300000,c:'lohn'}]);
 const it=[['Lohn netto','lohn',540000,1,3],['Miete','wohnen',140000,1,3],['Krankenkasse','gesundheit',32000,1,3],['Lebensmittel','lebensmittel',62000,1,3],['ÖV','oev',23000,1,3],['Freizeit','freizeit',32000,1,3],['Ferien','reisen',150000,12,7]];
 S.plans[2027]={start:500000,goal:0,tax:{a:45000,m:3,s:0},items:it.map(([n,c,a,r,m],i)=>({id:'p'+i,n,c:cat(c),a,r,m,e:12}))};
-S.exam={...newExam(S,'2026-12'),have:0,rate:150000,items:[{id:'a',n:'Wohnen',a:300000,r:1}]};linkPlan(S,true);save()};
+S.exam={...newExam(S,'2026-12'),have:0,rate:150000,items:[{id:'a',n:'Wohnen',a:300000,r:1}]};linkPlan(S);save()};
 await S(daten);
 // Alle Monate: Dezember läuft noch und zählt nicht zum Schnitt, die Prognose auch nicht. (1610+2580+1660+2020+1720)/5
 await k('tab-monat').click();await w();let t=await body();A.equal(await k('scope').locator('button').count(),2);A(/Im Schnitt pro Monat ausgegeben CHF 1'918/.test(t)&&/Juli bis November 2026, zusammen CHF 9'590/.test(t),t);

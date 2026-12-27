@@ -842,7 +842,7 @@ function yearVersus(s, v) {
 }
 /* Stand des Sparplans mit der Aussicht bis zum Lernbeginn. Mit geplantem Lohn zählt, was laut Planung übrig bleibt, denn mehr lässt sich nicht zurücklegen, sonst die eigene Sparrate.
    avg = im Schnitt übrig pro Monat, null ohne Planung. tight = die Sparrate ist höher als das. gap = was pro Monat fehlt. byRate = Betrag mit der eigenen Sparrate.
-   suggest = vorgeschlagene Sparrate: die nötige, wenn die Planung dafür reicht, sonst was im Schnitt übrig bleibt, auf 10 Franken. null, wenn die eigene passt, kleine Abweichungen unter 50 Franken zählen nicht. */
+   suggest = vorgeschlagene Sparrate, derselbe Betrag wie im Vergleich: die nötige, höchstens aber, was im Schnitt übrig bleibt, in ganzen Franken. null, wenn die eigene genau so hoch ist. Ist die eigene höher als nötig, kommt der Vorschlag ebenfalls, sonst stünden in Sparplan und Vergleich zwei verschiedene Beträge. */
 function examView(s, now = thisMonth()) {
   const x = examStatus(s, now), v = x.phase === 'lernen' || x.phase === 'fertig' ? null : versus(s, now), e = s.exam; if (!v) return { ...x, avg: null, tight: false, suggest: null, gap: Math.max(0, x.short > 0 && x.need !== null ? x.need - e.rate : 0), byRate: x.proj };
   const f = savePlan(s, now), left = new Map(f.rows.map(r => [r.m, r.free])); let bal = 0, own = false;
@@ -851,9 +851,8 @@ function examView(s, now = thisMonth()) {
     if (r.m >= e.learn) { bal += r.plan; return { ...r, bal }; }
     const plan = left.get(r.m) || 0; bal += r.m === now ? r.paid + plan - Math.min(r.paid, Math.max(0, plan)) : plan; return { ...r, plan, bal };
   });
-  const most = Math.floor(Math.max(0, f.avg) / 1000) * 1000, tight = e.rate > Math.max(0, f.avg), fit = v.met ? Math.min(Math.ceil(v.need / 1000) * 1000, most) : most;
-  const suggest = fit > 0 && (!v.met || tight || e.rate < v.need) && (!e.rate || Math.abs(fit - e.rate) >= 5000) ? fit : null;
-  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: f.avg, tight, suggest, gap: v.gap, byRate: x.proj };
+  const fit = Math.max(0, Math.min(v.need, v.free)), tight = e.rate > Math.max(0, v.free), suggest = fit > 0 && fit !== e.rate ? fit : null;
+  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: v.free, tight, suggest, gap: v.gap, byRate: x.proj };
 }
 /* Ein Monat mit Planung und Buchungen, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
 function monthVersus(s, m) {
@@ -892,14 +891,18 @@ function planInvest(s, { y, a, b }, amount) {
   p.items.push({ id: uid(), n: 'Geld anlegen', c: c.id, a: amount, r: 1, m: a, e: b });
 }
 const examYears = s => Object.keys(s.plans).filter(y => y >= s.exam.from.slice(0, 4) && y <= shiftMonth(s.exam.learn, -1).slice(0, 4)).sort();
-/* Sparrate als Posten in die Jahresplanung. Ist sie einmal dort, folgt sie jeder Änderung am Sparplan. */
-function linkPlan(s, add) {
-  const e = s.exam, linked = Object.values(s.plans).some(p => p.items.some(i => i.id === 'pruefung')); if (!add && !linked) return;
-  for (const p of Object.values(s.plans)) p.items = p.items.filter(i => i.id !== 'pruefung' && !(add && i.c === examCat(s)?.id));
-  if (!e || !e.rate) return;
-  if (!examCat(s)) s.cats.push({ ...NEW_CATS.find(c => c.id === 'pruefung') });
-  const last = shiftMonth(e.learn, -1);
-  for (const y of examYears(s)) s.plans[y].items.push({ id: 'pruefung', n: 'Sparen für die Anwaltsprüfung', c: examCat(s).id, a: e.rate, r: 1, m: e.from.slice(0, 4) === y ? +e.from.slice(5) : 1, e: last.slice(0, 4) === y ? +last.slice(5) : 12 });
+/* Die Sparrate steht immer als Posten in jeder Jahresplanung bis zum Lernbeginn und folgt dem Sparplan, bei jedem Laden und Speichern. Andere Posten derselben Kategorie fallen dabei weg, sonst zählte sie doppelt. */
+function linkPlan(s) {
+  const e = s.exam, on = !!e && e.rate > 0;
+  if (on && !examCat(s)) s.cats.push({ ...NEW_CATS.find(c => c.id === 'pruefung') });
+  const c = examCat(s)?.id, years = on ? examYears(s) : [], last = e && shiftMonth(e.learn, -1);
+  for (const [y, p] of Object.entries(s.plans)) {
+    const has = years.includes(y), old = p.items.find(i => i.id === 'pruefung');
+    p.items = p.items.filter(i => i === old ? has : !(has && i.c === c));
+    if (!has) continue;
+    const item = { id: 'pruefung', n: 'Sparen für die Anwaltsprüfung', c, a: e.rate, r: 1, m: e.from.slice(0, 4) === y ? +e.from.slice(5) : 1, e: last.slice(0, 4) === y ? +last.slice(5) : 12 };
+    if (old) Object.assign(old, item); else p.items.push(item);
+  }
 }
 function readExam(x) {
   if (x === undefined || x === null) return undefined;
@@ -1123,6 +1126,7 @@ function checkState(o) {
   const state = { v: DATA_V, tx, trips, home, ...(start.begin ? { begin: start.begin } : {}), ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
     plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e, ...(q.base && str(i.f) ? { f: i.f, ...(i.own === true ? { own: true } : {}) } : {}) })),
       ...(q.base ? { base: { s: q.base.s === true, t: q.base.t === true }, gone: (Array.isArray(q.gone) ? q.gone : []).filter(str) } : {}) }])), rules: o.rules.map(r => { const l = readShares(r.s); return cleanRule(cats, { w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}), ...(r.d === 'in' ? { d: 'in' } : {}), ...(l && r.d !== 'in' ? { s: l } : {}) }); }), imports, cats };
+  if (state.exam) linkPlan(state);
   followPlans(state); return state;
 }
 let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
@@ -1157,6 +1161,7 @@ function jump() {
   ui.month = last ? last.slice(0, 7) : thisMonth();
 }
 function save() {
+  if (S.exam) linkPlan(S);
   followPlans(S);
   if (demo || broken) return demo;
   try { const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); if (localStorage.getItem(KEY) !== raw) throw new Error(); lastRaw = raw; error = ''; afterSave?.(); return true; }

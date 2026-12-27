@@ -5,22 +5,22 @@ const zeit=async d=>{await p.clock.setFixedTime(new Date(d));};await zeit('2026-
 await k('tab-plan').click();await w();A(/Noch kein Sparplan/.test(await body()));await k('bereich-planung').click();await w();A.equal(await S(()=>ui.tab),'planung');A.equal(await k('tab-plan').getAttribute('aria-current'),'page');
 const daten=()=>{S=emptyState();S.begin='2027-03';const l=[['Lohn netto','lohn',540000,1,4],['Lohn netto, ab 8. März','lohn',418000,12,3],['Miete','wohnen',140000,1,3],['Umzug und Einrichtung','wohnen',180000,12,3],['Krankenkasse','gesundheit',32000,1,3],['Lebensmittel','lebensmittel',45000,1,3],['Restaurant','restaurant',17000,1,3],['ÖV','oev',13000,1,3],['Freizeit','freizeit',19000,1,3],['Ferien','reisen',150000,12,7]];
 S.plans[2027]={start:500000,goal:0,tax:{a:45000,m:3,s:0},items:l.map(([n,c,a,r,m],i)=>({id:'p'+i,n,c:ownCat(S.cats,c)?.id||c,a,r,m,e:12}))};
-S.exam={...newExam(S,'2026-12'),have:100000,rate:150000,items:[{id:'a',n:'Wohnen',a:300000,r:1}]};linkPlan(S,true);save()};
+S.exam={...newExam(S,'2026-12'),have:100000,rate:150000,items:[{id:'a',n:'Wohnen',a:300000,r:1}]};linkPlan(S);save()};
 await S(daten);await S(()=>go({tab:'plan'}));
 const v=await S(()=>{const v=versus(S),b=spendBlocks(v),f=savePlan(S);return {...v,by:0,fix:45000+f.rows.reduce((n,r)=>n+['wohnen','gesundheit'].reduce((z,c)=>z+r.by.get(c),0),0)/f.rows.length,b,avg:f.avg,miss:f.target-f.proj,n:f.rows.length,x:examStatus(S).need}});
 A.equal(v.inn,v.spend+v.free+v.move);A.equal(v.b.reduce((n,b)=>n+b.a,0),v.spend);A.deepEqual(v.b.map(b=>b.a),v.b.map(b=>b.a).sort((a,b)=>a-b));A(!v.b.some(b=>b.n==='Steuern'));A(Math.abs(v.b.at(-1).a-v.fix)<1000,'Steuern zählen zu den Fixkosten');A.equal(v.b.at(-1).n,'Fixkosten');A.equal(v.met,v.miss<=0);A.equal(v.gap,Math.max(0,v.want-v.free));A.equal(v.n,14);
-let t=await body();A(/Es fehlen pro Monat/.test(t)&&/März 2027 bis April 2028/.test(t)&&/Weniger ausgeben/.test(t)&&/später lernen/.test(t)&&/Sparrate anpassen/.test(t),t);A(!/Passt das in dein Budget/.test(t));
+let t=await body();A(/Es fehlen pro Monat/.test(t)&&/März 2027 bis April 2028/.test(t)&&/Weniger ausgeben/.test(t)&&/später lernen/.test(t)&&/Vorgeschlagene Sparrate/.test(t),t);A(!/Passt das in dein Budget/.test(t));
 const hoch=await p.$$eval('.shape',l=>l.map(e=>e.getBoundingClientRect().height));A(Math.abs(hoch[0]/hoch[1]-v.spend/(v.want+v.move))<.02,String(hoch));A(await p.$$eval('.block',l=>l.every(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().height>=26)));await bild('vergleich');
 // später lernen reicht wirklich
 A(await S(()=>{const s=JSON.parse(JSON.stringify(S)),l=versus(S).later;setFlow(s.exam,{},l);return versus(s).met}));
-await k('vg-aus').click();await w();A.deepEqual(await S(()=>[ui.tab,ui.year,ui.part]),['planung','2027','uebersicht']);await k('bereich-plan').click();await w();await k('vg-seite').click();await w();A.equal(await S(()=>ui.tab),'pruefung');A(!/Passt das/.test(await body()));await k('h-zu-vergleich').click();await w();A.equal(await S(()=>ui.tab),'plan');
+await k('vg-aus').click();await w();A.deepEqual(await S(()=>[ui.tab,ui.year,ui.part]),['planung','2027','uebersicht']);await k('bereich-plan').click();await w();await k('vg-seite').click();await w();A.equal(await S(()=>ui.tab),'pruefung');A(!/Passt das/.test(await body()));A.equal(await k('platz').count(),0);await k('bereich-plan').click();await w();A.equal(await S(()=>ui.tab),'plan');
 // es geht auf, Sparrate zu hoch, viele Kategorien, Umbuchungen, kein Übriges
 const fall=f=>S(f=>{const alt=JSON.stringify(S);eval('('+f+')()');save();go({tab:'plan'});const v=versus(S),r={gap:v.gap,want:v.want,need:v.need,free:v.free,met:v.met,move:v.move,sum:spendBlocks(v).reduce((n,b)=>n+b.a,0)-v.spend,t:document.querySelector('#app').innerText.replaceAll('\u00a0',' '),l:spendBlocks(v).length};S=JSON.parse(alt);return r},f.toString());
 let r=await fall(()=>{S.exam.items[0].a=100000;S.exam.rate=80000});A(r.met&&!r.gap&&r.sum===0&&/Übrig zum Anlegen/.test(r.t)&&/Es geht auf/.test(r.t),r.t);await bild('geht-auf');
-r=await fall(()=>{S.exam.items[0].a=100000;S.exam.rate=300000});A(r.met&&!r.gap&&r.want===r.need&&/Sparrate anpassen/.test(r.t),r.t);
-r=await fall(()=>{S.exam.rate=0;S.plans[2027].items.push({id:'u',n:'3a',c:'umbuchung',a:20000,r:1,m:3,e:12})});A(r.move===20000&&/Eigene Konten/.test(r.t)&&/Sparrate festlegen/.test(r.t),r.t);
+r=await fall(()=>{S.exam.items[0].a=100000;S.exam.rate=300000});A(r.met&&!r.gap&&r.want===r.need&&/Vorgeschlagene Sparrate/.test(r.t),r.t);
+r=await fall(()=>{S.exam.rate=0;S.plans[2027].items.push({id:'u',n:'3a',c:'umbuchung',a:20000,r:1,m:3,e:12})});A(r.move===20000&&/Eigene Konten/.test(r.t)&&/Vorgeschlagene Sparrate/.test(r.t),r.t);
 r=await fall(()=>{for(let i=0;i<9;i++){S.cats.push({id:'x'+i,n:'Eigene Kategorie '+i,k:'aus',b:0});S.plans[2027].items.push({id:'x'+i,n:'x',c:'x'+i,a:1000+i*1000,r:1,m:3,e:12})}});A(r.l===8&&r.sum===0&&/Übriges/.test(r.t),r.t);
-r=await fall(()=>{S.plans[2027].items[2].a=900000});A(r.free<0&&r.gap>r.want&&!/Gedeckt/.test(r.t),r.t);
+r=await fall(()=>{S.plans[2027].items[2].a=900000});A(r.free<0&&r.gap>r.want&&!/Sparrate \d|Zurücklegen/.test(r.t),r.t);
 r=await fall(()=>{S.exam.items=[]});A(/Zuerst der Bedarf/.test(r.t));
 A(await S(()=>{const a=JSON.stringify(S);S.plans={};go({tab:'plan'});const t=document.querySelector('#app').innerText;S=JSON.parse(a);return /Zuerst der Lohn/.test(t)}));
 // vergangene Monate: Plan und Wirklichkeit

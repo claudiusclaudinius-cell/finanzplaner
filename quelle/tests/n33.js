@@ -3,7 +3,7 @@ require('./lib')({reducedMotion:'reduce',viewport:{width:390,height:844}},async 
 await p.clock.setFixedTime(new Date('2026-12-26T12:00:00'));await p.reload();
 await S(()=>{S=emptyState();S.begin='2027-03';const l=[['Lohn netto','lohn',500000,1,4],['Lohn netto, ab 8. März','lohn',387000,12,3],['Miete','wohnen',120000,1,3],['Umzug und Einrichtung','wohnen',200000,12,3],['Krankenkasse','gesundheit',35000,1,1],['Serafe','wohnen',33500,12,1],['Lebensmittel','lebensmittel',60000,1,3],['Quartal','einkauf',30000,3,3],['Ferien','reisen',150000,12,7],['Kurzabo','abos',9900,1,3,6],['Steuerzahlung','steuern',400000,12,9],['Geld anlegen','anlegen',20000,1,3]];
 S.plans[2027]={start:500000,goal:0,tax:{a:60000,m:3,s:0},items:l.map(([n,c,a,r,m,e],i)=>({id:'p'+i,n,c:ownCat(S.cats,c)?.id||c,a,r,m,e:e||12}))};
-S.exam={...newExam(S,'2026-12'),have:100000,rate:150000,items:[{id:'a',n:'Wohnen',a:250000,r:1}]};linkPlan(S,true);save()});
+S.exam={...newExam(S,'2026-12'),have:100000,rate:150000,items:[{id:'a',n:'Wohnen',a:250000,r:1}]};linkPlan(S);save()});
 const r=await S(()=>{const o={},f=(s,n)=>savePlan(s,n),c=x=>JSON.parse(JSON.stringify(x)),a=f(S,'2026-12');o.free=a.rows.map(r=>[r.m,r.free]);o.guess=a.rows.map(r=>r.guess||'').join();o.proj=a.proj;o.sum=a.rows.reduce((n,r)=>n+r.free,0);o.avg=a.avg;
 // ein eigener Plan für 2028 geht vor, wenn er Lohn enthält
 let s=c(S);s.plans[2028]={start:0,goal:0,tax:noTax(),items:[]};o.leer=f(s,'2026-12').proj;s.plans[2028].items=[{id:'l',n:'Lohn',c:'lohn',a:300000,r:1,m:1,e:12}];o.eigen=f(s,'2026-12').rows.slice(-4).map(r=>[r.free,r.guess]);
@@ -19,7 +19,7 @@ A.equal(r.guess,',,,,,,,,,,2027,2027,2027,2027');A.equal(r.proj,100000+r.sum);A.
 A.equal(r.mai1,r.mai);A.equal(r.mai2,r.mai+900000-f['2027-05']);A.deepEqual(r.april,['2028-04']);A.deepEqual(r.lang,[['2029-01',n-33500,'2027']]);A.equal(r.ohne,null);A.equal(r.vorher,'2027-01');A.equal(r.ohneLohn,null);A.equal(r.next,false);A.deepEqual(r.da,['2027']);
 await S(()=>go({tab:'start'}));A(/Prognose Mai 2028/.test(await body()));await bild('start');await k('h-prognose').click();await w(300);let t=(await body()).replaceAll('\u00a0',' ');A(/Prognose für Anfang Mai 2028/.test(t)&&/Übrig pro Monat 2027/.test(t)&&/Noch keine Planung 2028, gerechnet mit den Posten von 2027/.test(t)&&/Es fehlen/i.test(t),t);await bild('prognose');
 await k('h-pr-2027-03').click();await w();A(/Umzug und Einrichtung/.test(await k('card-pr-2027-03').innerText()));await bild('maerz');await k('prog-info').scrollIntoViewIfNeeded();await bild('unten');
-await S(()=>go({exam:'stand'}));A(/Es bleiben im Schnitt/.test(await k("platz").innerText()));await k('platz').scrollIntoViewIfNeeded();await bild('platz');
+await S(()=>go({exam:'stand'}));A.equal(await k('platz').count(),0);
 await S(()=>{S.plans[2027].items[6].a=0;go({exam:'prognose'})});A(/1 Posten in der Planung 2027 hat noch keinen Betrag/.test(await body()));await k('prog-posten-2027').click();await w();A.equal(await S(()=>ui.part),'posten');
 await S(()=>{S.exam.items=[];S.exam.rate=0;go({tab:'pruefung',exam:'prognose'})});await w();A(!/Es fehlen|Ziel/.test(await body()));
 await S(()=>{S.plans={};go({exam:'prognose'})});await k('prog-plan').click();await w();A.deepEqual(await S(()=>[ui.tab,ui.year]),['planung','2027']);

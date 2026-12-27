@@ -43,7 +43,7 @@ function morph(a, b) {
 
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['plan', 'Plan'], ['monat', 'Verlauf'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
+let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', xm: false, span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -539,6 +539,7 @@ function planItems({ y, p, from, T, cat }) {
     if (!cats.length) return null;
     return h('section', { 'data-k': 'g-' + k }, h('h2', {}, title), text && h('p', { class: 'side' }, text), sorted.map(({ n: head, list }) => [head && h('h3', {}, head), h('div', { class: 'list', 'data-k': `pl-${k}-${head}` }, list.map((i, n) => {
       const off = from > 1 && !firstDue(i, from), id = 'i-' + i.id, when = rhythmText(i, from);
+      if (i.id === 'pruefung') return goCard('zu-sparrate', n, [line(i.n, chf(i.a)), h('span', { class: 'side' }, when + ', aus dem Sparplan')], { tab: 'pruefung', exam: 'stand', open: 'ex-rate' });
       return fold(id, n, [line(i.n || 'Neuer Posten', i.a ? chf(i.a) : hints.has(i.id) ? h('span', { class: 'side' }, 'Vorschlag ' + chf(hints.get(i.id))) : 'Betrag fehlt'), h('span', { class: 'side' }, when + (off ? ', zählt nicht: vor dem Beginn' : '') + (!p.base || follows(i) || i.id === 'pruefung' ? '' : i.f ? `, für ${y} geändert` : `, nur ${y}`))], () => [
         h('div', { class: 'fields' }, field('pn-' + i.id, 'Bezeichnung', i.n, v => { i.n = tidy(v); }), amountField('pa-' + i.id, 'Betrag', i.a, v => { i.a = v; }, false, hints.get(i.id)),
           pick('pr-' + i.id, 'Wie oft', i.r, RHYTHM, v => { i.r = +v; if (i.e < i.m) i.e = 12; }), pick('pm-' + i.id, i.r === 12 ? 'Fällig im' : 'Ab', i.m, MON, v => { i.m = +v; if (i.e < i.m) i.e = 12; }), i.r !== 12 && pick('pe-' + i.id, 'Bis', i.e, MON.slice(i.m - 1), v => { i.e = +v; }),

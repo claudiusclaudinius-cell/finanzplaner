@@ -249,6 +249,7 @@ option { background: var(--card); color: var(--text); }
 .detail > .line { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
 .under-card { margin: 12px 0 0; }
 .under-card + .under-card { margin-top: 2px; }
+.towers > .seg { grid-column: 1 / -1; margin-bottom: 4px; }
 .towers.one { grid-template-columns: minmax(0, 1fr); }
 
 /* Plan: zwei Säulen im gleichen Massstab. Die Teile einer Säule hängen zusammen. */

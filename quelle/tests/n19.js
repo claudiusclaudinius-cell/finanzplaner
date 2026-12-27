@@ -8,7 +8,7 @@ S=emptyState();S.cats.push({id:'kt',n:'Haustier',k:'aus',b:seed%2?4000:0},{id:'k
 S.rules=[{w:'tierarztbedarf',c:'kt'},{w:'velokurier',c:'verkehr'}];addTx(S.tx,l);S.tx.filter(t=>t.t==='Kino').slice(0,5).forEach(t=>t.c='verkehr');
 if(seed%2===0)S.trips=[{id:'r',n:'R',from:'2026-09-03',to:'2026-09-12',left:100,tx:{}}];if(seed===10)S.home={verkehr:false};
 if(seed%2)S.plans={2026:{start:0,goal:0,tax:noTax(),items:[{id:'1',n:'Verkehr',c:'verkehr',a:12000,r:1,m:1,e:12},{id:'2',n:'Essen',c:'lebensmittel',a:50000,r:1,m:1,e:12},{id:'3',n:'Mittagessen bei der Arbeit',c:'restaurant',a:20000,r:1,m:3,e:12}]}};S.plans[2027]={start:0,goal:0,tax:noTax(),items:[{id:'1',n:'Verkehr',c:'verkehr',a:12000,r:1,m:1,e:12},{id:'l',n:'Lohn',c:'lohn',a:500000,r:1,m:3,e:12}]};
-S.exam={...newExam(S,'2026-12'),rate:50000};return JSON.stringify(S)};
+S.exam={...newExam(S,'2026-12'),rate:50000};linkPlan(S,true);return JSON.stringify(S)};
 /* Was sich durch den Umstieg nicht ändern darf */
 const mass=()=>{const o={};o.tx=S.tx.map(t=>[t.id,t.c||'']);o.regeln=S.rules;o.plan=S.plans;o.home=S.home;{const {w,keep,work,soll,rows,...x}=examStatus(S,'2026-12');/* erst ab Fassung 11, geprüft in n25 */o.exam={...x,rows:rows.map(({work,...r})=>r)}}o.platz=examRoom(S,'2026-12');o.pm=planMonths(S,'2027');o.b=['verkehr','lebensmittel','einkauf','wohnen','kt'].map(i=>S.cats.find(c=>c.id===i).b);
 for(const [sc,k] of [['monat','2026-08'],['monat','2026-09'],['monat','2026-10'],['monat','2026-11'],['monat','2026-12'],['woche','2026-09-07'],['woche','2026-11-02'],['woche','2026-12-14']]){const r=review(S,sc,k),x=sc==='monat'?sums(S,k):null;o[k]=[r.spent,r.fixed,r.away,r.done,r.refs,x&&[x.inn,x.out,x.inv,x.shift,x.minus]];

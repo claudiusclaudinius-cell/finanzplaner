@@ -486,6 +486,42 @@ function planMonths(s, y) {
 }
 /* Kategorie, unter der die Steuerrückstellung zählt: «Steuern», sie gehört zu den Fixkosten */
 const taxCat = s => s.cats.find(c => c.id === 'steuern' && c.k === 'aus') || s.cats.find(c => c.id === 'fix' && c.k === 'aus');
+/* Stand der Steuerrückstellung nach den Buchungen: Monat für Monat ab dem Beginn der Planung, bis und mit till.
+   old = Stand davor, set = neu zurückgelegt, paid = an die Steuern gezahlt, used = davon aus der Rückstellung, bal = Stand danach. Einen Anfangsstand, der im Folgejahr von Hand geändert wurde, übernimmt es. */
+function taxAccount(s, till = thisMonth()) {
+  const out = new Map(), start = Object.keys(s.plans).sort().find(y => planFrom(s, y) <= 12); if (!start) return out;
+  const pay = new Map(); for (const t of booked(s)) if (catOf(s, t).id === 'steuern') pay.set(t.d.slice(0, 7), (pay.get(t.d.slice(0, 7)) || 0) - t.a);
+  let p = s.plans[start], bal = p.tax.s;
+  for (let m = start + '-' + String(planFrom(s, start)).padStart(2, '0'); m <= till; m = shiftMonth(m, 1)) {
+    const y = m.slice(0, 4), n = +m.slice(5), own = s.plans[y];
+    if (n === 1 && own && y !== start) { const prev = s.plans[prevYear(y)]; if (own.tax.s && !own.base?.t && !(prev && planMonths(s, prevYear(y))[11].tax === own.tax.s)) bal = own.tax.s; }
+    if (own) p = own;
+    const set = own && n < p.tax.m ? 0 : p.tax.a, paid = Math.max(0, pay.get(m) || 0), old = bal; bal = Math.max(0, old + set - paid);
+    out.set(m, { old, set, paid, used: Math.min(paid, old + set), bal });
+  }
+  return out;
+}
+/* Die nächste Steuerrechnung: geplanter Posten unter «Steuern», sonst im April nach dem ersten Lohnjahr. Was in den zwei Monaten davor schon bezahlt wurde, zählt für diese Rechnung.
+   bal = jetzt zurückgelegt, per = pro Monat, m = fällig im, a = Betrag (ohne Posten: was bis dann zurückliegt), then = bis dann zurückgelegt, last = Zahlung in diesem oder im letzten Monat. null ohne Rückstellung. */
+const TAX_MONTH = 4;
+function taxNext(s, now = thisMonth()) {
+  const years = Object.keys(s.plans).sort(), start = years.find(y => planFrom(s, y) <= 12); if (!start) return null;
+  const acc = taxAccount(s, now), first = start + '-' + String(planFrom(s, start)).padStart(2, '0'), bal = acc.size ? [...acc.values()].at(-1).bal : s.plans[start].tax.s;
+  const planOf = m => s.plans[m.slice(0, 4)] || s.plans[years.filter(y => y < m.slice(0, 4)).at(-1)], per = m => { const p = planOf(m); return !p || m < first || (s.plans[m.slice(0, 4)] && +m.slice(5) < p.tax.m) ? 0 : p.tax.a; };
+  const bills = m => planOf(m)?.items.filter(i => i.c === 'steuern').reduce((n, i) => n + due(i, +m.slice(5)), 0) || 0, from = now > first ? now : first, span = Array.from({ length: 25 }, (_, i) => shiftMonth(from, i));
+  if (!bal && !span.some(per)) return null;
+  const planned = span.some(bills), guess = m => +m.slice(5) === TAX_MONTH && (m.slice(0, 4) > start || s.plans[start].tax.s > 0);
+  let then = bal, found = null;
+  for (const m of span) {
+    if (m > now) then += per(m);
+    const a = planned ? bills(m) : guess(m) ? then : 0; if (!a) continue;
+    const early = planned && bills(shiftMonth(m, -1)) ? [m] : [shiftMonth(m, -2), shiftMonth(m, -1), m], paid = early.reduce((n, x) => n + (acc.get(x)?.paid || 0), 0);
+    if (paid > 0 && (!planned || paid >= a / 2)) continue;
+    found = { m, a: Math.max(0, a - (planned ? paid : 0)), then }; break;
+  }
+  const last = [now, shiftMonth(now, -1)].map(m => ({ m, a: acc.get(m)?.paid || 0 })).find(x => x.a) || null;
+  return { bal, per: per(now) || per(from), last, ...(found || { m: '', a: 0, then: bal }), planned };
+}
 /* Geplante Ausgaben eines Jahres je Kategorie, mit den Posten dazu. Die Steuerrückstellung zählt mit: set = was davon Ende Jahr mehr reserviert ist als am Anfang, bei einer Zahlung aus alter Rückstellung negativ. open = Posten ohne Betrag. Monate vor dem Beginn der Planung zählen nicht. */
 function planSpend(s, y) {
   const kind = new Map(s.cats.map(c => [c.id, c.k])), by = new Map(), from = planFrom(s, y), open = []; let out = 0;
@@ -595,7 +631,7 @@ function suggest(s) {
 const TEMPLATE = [['Lohn netto', 'lohn', 1, 1], ['Miete', 'wohnen', 1, 1], ['Mietkaution', 'wohnen', 12, 1, 'neu'], ['Umzug und Einrichtung', 'wohnen', 12, 1, 'neu'], ['Strom und Nebenkosten', 'wohnen', 1, 1], ['Serafe', 'wohnen', 12, 1],
   ['Lebensmittel', 'lebensmittel', 1, 1], ['Restaurant', 'restaurant', 1, 1], ['Mittagessen bei der Arbeit', 'mittag', 1, 1, 'job'], ['ÖV', 'oev', 1, 1], ['Arbeitsweg', 'arbeitsweg', 1, 1, 'job'],
   ['Krankenkasse', 'gesundheit', 1, 1], ['Franchise und Selbstbehalt', 'gesundheit', 12, 6], ['Hausrat und Haftpflicht', 'versicherung', 12, 1], ['Telefon und Internet', 'telekom', 1, 1], ['Bankgebühren', 'gebuehren', 1, 1],
-  ['Steuerzahlung', 'steuern', 12, 9], ['Freizeit', 'freizeit', 1, 1], ['Abonnements', 'abos', 1, 1], ['Ferien', 'reisen', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1], ['Geld anlegen', 'anlegen', 1, 1]];
+  ['Steuerzahlung', 'steuern', 12, TAX_MONTH], ['Freizeit', 'freizeit', 1, 1], ['Abonnements', 'abos', 1, 1], ['Ferien', 'reisen', 12, 7, 'neu'], ['Einkäufe', 'einkauf', 1, 1], ['Säule 3a oder Sparkonto', 'umbuchung', 1, 1], ['Geld anlegen', 'anlegen', 1, 1]];
 const INSTEAD = { reisen: 'freizeit', mittag: 'restaurant', oev: 'verkehr', arbeitsweg: 'verkehr' };   // falls jemand die Kategorie entfernt hat
 const templateFor = s => TEMPLATE.map(([n, c, ...r]) => [n, ownCat(s.cats, c)?.id || INSTEAD[c] || c, ...r]);
 const JOB_ITEMS = TEMPLATE.filter(x => x[4] === 'job').map(x => x[0]);
@@ -786,20 +822,30 @@ function versus(s, now = thisMonth()) {
   if (t) by.set(t.id, by.get(t.id) + avg(r => r.tax));      // Die Rückstellung gehört zu den Steuern und damit zu den Fixkosten
   return { first: f.rows[0].m, last: f.rows.at(-1).m, inn, move, free, spend: inn - move - free, by, target: f.target, met, need, want, gap: Math.max(0, want - free), later: k && k <= 36 ? shiftMonth(e.learn, k) : '', open: f.open };
 }
+/* Dasselbe je Jahr, vom Beginn der Planung bis zum Lernbeginn, damit das Jahr auch später ganz bleibt. want = was der Sparplan pro Monat braucht, aus versus. */
+function yearVersus(s, want) {
+  const f = savePlan(s, s.begin || s.exam.from); if (!f) return [];
+  const t = taxCat(s), sum = (l, g) => l.reduce((n, r) => n + g(r), 0);
+  return [...new Set(f.rows.map(r => r.m.slice(0, 4)))].map(y => {
+    const l = f.rows.filter(r => r.m.startsWith(y)), by = new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, sum(l, r => r.by.get(c.id) + (c.id === t?.id ? r.tax : 0))]));
+    const inn = francs(sum(l, r => r.inn)), move = francs(sum(l, r => r.move)), free = francs(sum(l, r => r.free)), all = want * l.length;
+    return { y, first: l[0].m, last: l.at(-1).m, inn, move, free, spend: inn - move - free, by, want: all, gap: Math.max(0, all - free), rows: l.map(r => ({ m: r.m, inn: r.inn, spend: r.inn - r.move - r.free, move: r.move, free: r.free, want })) };
+  });
+}
 /* Geplante Monate, für die es schon Buchungen gibt */
 const plannedMonths = s => [...new Set(s.tx.map(t => t.d.slice(0, 7)))].filter(m => m <= thisMonth() && planBudget(s, m)).sort();
-/* Ein solcher Monat, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf. */
+/* Ein solcher Monat, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
 function monthVersus(s, m) {
   const x = sums(s, m), pb = planBudget(s, m), e = s.exam, p = s.plans[m.slice(0, 4)], n = +m.slice(5), of = f => s.cats.filter(f).map(c => c.id), aus = of(c => c.k === 'aus'), inv = of(c => isInvest(s, c.id)), sum = (l, g) => l.reduce((z, id) => z + g(id), 0);
-  const t = taxCat(s)?.id, old = n > 1 ? planMonths(s, m.slice(0, 4))[n - 2].tax : p.tax.s, reserve = n >= p.tax.m ? p.tax.a : 0, put = paid => Math.max(0, old + reserve - Math.max(0, paid)) - old;
-  const due0 = id => pb.get(id) || 0, real0 = id => -(x.by.get(id) || 0), plan = id => due0(id) + (id === t ? put(due0('steuern')) : 0), real = id => real0(id) + (id === t ? put(real0('steuern')) : 0), rate = !e ? 0 : m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0;
+  const t = taxCat(s)?.id, old = n > 1 ? planMonths(s, m.slice(0, 4))[n - 2].tax : p.tax.s, reserve = n >= p.tax.m ? p.tax.a : 0, put = paid => Math.max(0, old + reserve - Math.max(0, paid)) - old, acc = taxAccount(s, m).get(m);
+  const due0 = id => pb.get(id) || 0, real0 = id => -(x.by.get(id) || 0), plan = id => due0(id) + (id === t ? put(due0('steuern')) : 0), real = id => real0(id) + (id === t && acc ? acc.bal - acc.old : 0), rate = !e ? 0 : m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0;
   return { inn: x.inn, spent: sum(aus, real), planned: sum(aus, plan), aside: sum(inv, real) + (e ? examPaid(s).get(m)?.a || 0 : 0), want: sum(inv, plan) + rate, reserve: t ? reserve : 0, plan: c => plan(c.id), real: c => real(c.id) };
 }
 /* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;
 function investMonth(s, m) {
   const x = sums(s, m, null), e = s.exam, y = m.slice(0, 4), n = +m.slice(5), p = hasPlan(s, y) && n >= planFrom(s, y) ? s.plans[y] : null, paid = examPaid(s).get(m), booked = paid && !paid.hand ? paid.a : 0;
-  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0), tax = p && n >= p.tax.m ? p.tax.a : 0;
+  const exam = Math.max(paid?.a || 0, m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0), acc = p && taxAccount(s, m).get(m), tax = acc ? acc.bal - acc.old : 0;      // negativ, wenn eine Steuerzahlung aus der Rückstellung kommt
   /* Rücklage für Rechnungen, die nicht jeden Monat kommen. Ist diesen Monat eine fällig, steckt sie schon in den Ausgaben. */
   const rare = p ? p.items.filter(i => i.r !== 1 && s.cats.find(c => c.id === i.c).k === 'aus' && !(i.c === 'steuern' && (p.tax.a || p.tax.s))) : [];
   const later = Math.max(0, Math.ceil(rare.reduce((z, i) => z + yearSum(i, planFrom(s, y)), 0) / (13 - planFrom(s, y))) - rare.reduce((z, i) => z + due(i, n), 0)), done = x.inv - booked;

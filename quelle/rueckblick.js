@@ -84,8 +84,8 @@ function viewReview() {
   const base = { top: segments('scope', ui.scope, SCOPES(), v => go({ scope: v })), foot: age?.text };
   if (week) return { key: 'woche', ...base, period: [weekName(ui.week, true), n => settle({ week: addDays(ui.week, 7 * n), sure: '', open: '' })], label: 'Im Alltag ausgegeben', number: chf(r.spent), sub: [r.comparable && [!r.usuals ? 'Wochenbudget' : !r.budgets ? 'Üblich' : 'Rahmen', chf(r.frame)], r.fixed > 0 && ['Fixkosten', chf(r.fixed)], r.away > 0 && ['Reisen', chf(r.away)]],
     body: split([reviewParts(r)], [weekRest(r)]) || [reviewParts(r), weekRest(r)] };
-  const { x, open, budget, rest } = monthParts(), exam = examMonthCard();
-  return { key: 'monat', ...base, period: [showMonth(ui.month), n => settle({ month: shiftMonth(ui.month, n), sure: '', open: '' })], label: 'Ausgegeben', number: chf(x.out), sub: [['Einnahmen', chf(x.inn)], x.inv && (x.inv > 0 ? ['Zurückgelegt', chf(x.inv)] : ['Bezogen', chf(-x.inv)]), ['Übrig', chf(x.rest)]],
+  const { x, open, budget, rest, fromTax } = monthParts(), exam = examMonthCard();
+  return { key: 'monat', ...base, period: [showMonth(ui.month), n => settle({ month: shiftMonth(ui.month, n), sure: '', open: '' })], label: 'Ausgegeben', number: chf(x.out), sub: [['Einnahmen', chf(x.inn)], x.inv && (x.inv > 0 ? ['Zurückgelegt', chf(x.inv)] : ['Bezogen', chf(-x.inv)]), fromTax > 0 && ['Aus Steuerrückstellung', chf(fromTax)], ['Übrig', chf(x.rest + fromTax)]],
     body: split([reviewParts(r), budget], [exam, open, rest]) || [open, reviewParts(r), exam, budget, rest] };
 }
 const refText = r => r.scope === 'woche' ? `aus ${r.refs} ${r.ref.inside ? 'anderen ' : ''}Wochen von ${monthSpan(r.ref.from.slice(0, 7), addDays(r.ref.to, 6).slice(0, 7))}` : r.ref.from === r.ref.to ? `aus ${showMonth(r.ref.from)}` : `aus ${r.ref.inside ? 'den anderen Monaten von ' : ''}${monthSpan(r.ref.from, r.ref.to)}`;

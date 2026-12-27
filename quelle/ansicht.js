@@ -43,7 +43,7 @@ function morph(a, b) {
 
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['plan', 'Plan'], ['monat', 'Verlauf'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vm: '', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
+let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vm: '', vy: '', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -335,7 +335,8 @@ function budgetLine(spent, limit, word) {
   return !limit ? null : spent > limit ? h('span', { class: 'warn' }, `${chf(spent - limit)} über ${word}`) : h('span', { class: 'side' }, `noch ${chf(limit - spent)} von ${chf(limit)}`);
 }
 function monthParts() {
-  const x = sums(S, ui.month), all = x.out + x.shift, pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), spent = c => -x.by.get(c.id) || 0, lim = limits(S, c => pb ? pb.get(c.id) || 0 : c.b, !!pb), budget = lim.get;
+  const x = sums(S, ui.month), all = x.out + x.shift, pb = planBudget(S, ui.month), year = ui.month.slice(0, 4), fromTax = taxAccount(S, ui.month).get(ui.month)?.used || 0, spent = c => -x.by.get(c.id) || 0, lim = limits(S, c => pb ? pb.get(c.id) || 0 : c.b, !!pb), budget = lim.get;
+  if (pb && fromTax) pb.set('steuern', Math.max(pb.get('steuern') || 0, fromTax));      // aus der Rückstellung bezahlt, also nicht über dem Budget
   const open = S.cats.find(c => c.id === OPEN), tax = pb && S.plans[year].tax, units = [...topsOf(S), ...looseOf(S), ...(spent(open) || budget(open) ? [open] : [])].map(c => { const kids = kidsOf(S, c); return { c, kids, s: kids.reduce((n, z) => n + spent(z), spent(c)), b: lim.total(c) }; }), total = units.reduce((n, u) => n + u.b, 0);
   const inn = S.cats.filter(c => c.k === 'ein' && x.by.get(c.id)), inv = S.cats.filter(c => c.k === 'anlage' && !(S.exam && c === examCat(S)) && (x.by.get(c.id) || pb?.get(c.id)));
   const tooMuch = c => budget(c) > 0 && spent(c) > budget(c), idle = u => !u.s && !u.b && !u.kids.some(spent), byOver = (list, over) => [...list.filter(over), ...list.filter(z => !over(z))];
@@ -356,12 +357,13 @@ function monthParts() {
       h('div', { class: 'card group' }, byOver([...kids].sort((p, q) => (spent(q) || budget(q) ? 1 : 0) - (spent(p) || budget(p) ? 1 : 0)), tooMuch).map(z => single(z, 0, true)), direct ? single(c, 0, true, true) : null),
       !pb && [amountField('b-' + c.id, `Budget für «${c.n}» zusammen`, c.b, n => { if (n && n < sum) throw new Fail('b-' + c.id, `Mindestens ${exact(sum)}, so viel haben die Unterkategorien`); c.b = n; }), sum > 0 && sum > c.b && h('p', { class: 'side' }, `Es gilt die Summe der Unterkategorien, ${chf(sum)}.`)]]);
   };
-  return { x,
+  return { x, fromTax,
     open: x.open > 0 && h('section', { class: 'list', 'data-k': 'offen' }, goCard('offen', 0, [h('span', { class: 'name' }, 'Buchungen zuordnen'), h('br'), h('span', { class: 'side' }, x.open === 1 ? '1 Buchung hat noch keine Kategorie' : `${x.open} Buchungen haben noch keine Kategorie`)], { tab: 'buchungen', cat: OPEN, q: '', span: 'monat' })),
     budget: h('section', { 'data-k': 'budget' }, h('h2', {}, 'Budget'),
       total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(all)), bar(all / total, all > total, 'Anteil des Budgets'), budgetLine(all, total, 'Budget')))),
       Math.abs(x.shift) >= 100 && h('p', { class: 'side', 'data-k': 'verschoben' }, x.shift > 0 ? `${chf(x.shift)} davon hast du in einem anderen Monat bezahlt (Reise).` : `${chf(-x.shift)} aus diesem Monat zählen hier nicht (Reise).`),
       tax && tax.a > 0 && +ui.month.slice(5) >= tax.m && h('p', {}, `Diesen Monat für Steuern zurücklegen: ${chf(tax.a)}`),
+      fromTax > 0 && h('p', { 'data-k': 'aus-steuern' }, `Aus der Steuerrückstellung bezahlt: ${chf(fromTax)}`),
       h('div', { class: 'list' }, shown.map((u, i) => u.kids.length ? group(u, i) : single(u.c, i))),
       hidden > 0 && !ui.empty && plainBtn('leere', `${many(hidden, 'weitere Kategorie', 'weitere Kategorien')} ohne Ausgaben anzeigen`, () => settle({ empty: true }), 'link'),
       h('p', { class: 'side', style: 'margin-top:14px' }, pb ? `Die Budgets kommen aus deiner Planung ${year}.` : 'Klappe eine Kategorie auf, um ihr Budget einzutragen. Es gilt für alle Monate, ausser in Monaten mit einer Planung.')),
@@ -512,7 +514,7 @@ function planOverview({ y, p, from, rows: all, T, taxes, rest, inv, cat }) {
       fold('p-start', 0, [line(`Kontostand am ${start}`, chf(p.start)), p.base && h('span', { class: 'side' }, p.base.s ? `aus der Vorschau ${prevYear(y)}` : `für ${y} geändert`)], () => [amountField('pstart', `Kontostand am ${start} ${y}`, p.start, n => { p.start = n; }, true),
         p.base && !p.base.s && plainBtn('pstart-zurueck', `Wieder aus der Vorschau ${prevYear(y)}`, () => commit('pstart', () => { p.start = planMonths(S, prevYear(y))[11].bal; }), 'link')]),
       !p.goal ? goCard('p-sparplan', 1, [line('Sparplan', S.exam?.rate ? chf(S.exam.rate) : 'Noch keiner'), h('span', { class: 'side' }, S.exam?.rate && !planSum(p, id => id === examCat(S)?.id, from) ? 'pro Monat, noch nicht in dieser Planung' : S.exam?.rate ? `Anwaltsprüfung ${chf(planSum(p, id => id === examCat(S)?.id, from))}, anlegen ${chf(planSum(p, id => isInvest(S, id), from))} in diesem Jahr` : 'für die Anwaltsprüfung')], { tab: 'pruefung', exam: 'stand' }) : fold('p-goal', 1, [line('Sparziel', p.goal ? chf(p.goal) : 'Noch keines'), p.goal > 0 && [bar(rest / p.goal, false, 'Anteil des Sparziels'), rest >= p.goal ? h('span', { class: 'side' }, `Geht auf, ${chf(rest - p.goal)} mehr als nötig`) : h('span', { class: 'warn' }, `Es fehlen ${chf(p.goal - rest)}, das sind ${chf(Math.ceil((p.goal - rest) / rows.length))} pro Monat`), inv > 0 && [h('br'), h('span', { class: 'side' }, `${chf(inv)} zum Zurücklegen sind mitgezählt`)]]], () => [amountField('pgoal', `Sparziel für ${y}`, p.goal, n => { p.goal = n; })]),
-      fold('p-tax', 2, [line('Rückstellung für Steuern', T.a ? chf(T.a) : 'Noch keine'), T.a > 0 && h('span', { class: 'side' }, `pro Monat ab ${MONTHS[Math.max(T.m, from) - 1]}, Ende Jahr ${chf(all[11].tax)} reserviert`)], () => [h('p', {}, 'Dieses Geld bleibt auf deinem Konto, gilt aber als reserviert. Eine Steuerzahlung unter «Posten» wird zuerst daraus bezahlt und zählt nicht doppelt.'),
+      fold('p-tax', 2, [line('Rückstellung für Steuern', T.a ? chf(T.a) : 'Noch keine'), T.a > 0 && h('span', { class: 'side' }, `pro Monat ab ${MONTHS[Math.max(T.m, from) - 1]}, Ende Jahr ${chf(all[11].tax)} reserviert`)], () => [h('p', {}, 'Dieses Geld bleibt auf deinem Konto, gilt aber als reserviert. Bezahlst du die Steuern, geht der Betrag nach dem Import von hier weg und zählt nicht doppelt. Ohne eigene Steuerzahlung unter «Posten» rechnet die App mit dem April.'),
         h('div', { class: 'fields' }, amountField('ptax', 'Pro Monat', T.a, n => { T.a = n; }), pick('ptaxm', 'Ab', Math.max(T.m, from), MON.slice(from - 1), v => { T.m = +v; }), amountField('ptaxs', `Schon zurückgelegt am ${start}`, T.s, n => { T.s = n; })),
         p.base && !p.base.t && plainBtn('ptax-zurueck', `Wieder wie ${prevYear(y)}`, () => commit('ptax', () => { p.tax = { a: S.plans[prevYear(y)].tax.a, m: 1, s: planMonths(S, prevYear(y))[11].tax }; }), 'link')]),
       refCard('p-ref', 3, planGaps(S, y))), h('div', {}, status('ref-done')),

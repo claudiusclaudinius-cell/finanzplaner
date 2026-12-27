@@ -26,6 +26,21 @@ function viewExamStart() {
     h('div', { class: 'row' }, action('pruefung-neu', 'Sparplan erstellen', async step => { await step(1); S.exam = newExam(S); save(); go({ exam: 'bedarf', note: 'Der Ablauf ist nur eine Annahme, passe ihn zuerst an. Trag danach die Kosten ein und wechsle zu «Übersicht».' }); }, true, broken))) };
 }
 
+/* Links, was die Lernzeit kostet, rechts, was bis zum Lernbeginn zusammenkommt. Ein Lohn in der Lernzeit deckt einen Teil der Kosten und steht deshalb rechts. */
+function examTowers(e, x) {
+  const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), have = Math.max(0, x.total), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
+  const got = [miss > 0 && { n: 'Es fehlen', a: miss, cls: 'miss' }, more > 0 && { n: 'Kommt dazu', a: more, cls: 'own' }, wage > 0 && { n: 'Lohn', a: wage, cls: 'left' }, have > 0 && { n: 'Gespart', a: have, cls: 'have' }].filter(Boolean);
+  const scale = (WIDE.matches ? 350 : 262) / Math.max(1, cost, got.reduce((n, b) => n + b.a, 0));
+  return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, tower('ex-braucht', 'Das brauchst du', cost, need, scale, { exam: 'bedarf' }), tower('ex-kommt', `Bis ${showMonth(e.learn)}`, have + more + wage, got, scale, { exam: 'monate' })));
+}
+/* Steuerrückstellung: eigenes Geld neben dem Sparziel. Eine gebuchte Steuerzahlung geht davon weg. */
+function taxCard() {
+  const t = taxNext(S), y = t && (S.plans[t.m.slice(0, 4)] ? t.m.slice(0, 4) : latestPlan(S)), short = t ? t.a - t.then : 0; if (!t) return null;
+  const when = t.m && `Fällig im ${t.m.slice(0, 4) === thisMonth().slice(0, 4) ? MONTHS[+t.m.slice(5) - 1] : showMonth(t.m)}`;
+  return h('section', { 'data-k': 'steuern' }, h('div', { class: 'list' }, goCard('zu-steuern', 1, [line('Steuern', t.a > 0 ? `${plain(t.bal)} von ${plain(t.a)}` : plain(t.bal)), t.a > 0 && bar(t.bal / t.a, false, 'Anteil der Steuerrechnung, der zurückgelegt ist'),
+    h('span', { class: 'line side' }, h('span', {}, `${plain(t.per)} pro Monat`), h('span', {}, when)), short > 0 && h('span', { class: 'warn block-line' }, `Bis dann fehlen ${chf(short)}`), t.last && h('span', { class: 'side block-line' }, `${chf(t.last.a)} im ${MONTHS[+t.last.m.slice(5) - 1]} bezahlt`)], { tab: 'planung', year: y, part: 'uebersicht', open: 'p-tax' })));
+}
+
 /* Teil 1: Wo stehe ich, was ist diesen Monat zu tun? */
 function examNow(e, x) {
   const learning = x.phase === 'lernen' || x.phase === 'fertig', end = `Ende ${showMonth(shiftMonth(e.learn, -1))}`, now = thisMonth();
@@ -40,7 +55,9 @@ function examNow(e, x) {
     : [h('h3', {}, 'Noch nicht auf Kurs'), h('p', { class: 'warn' }, `Mit ${chf(e.rate)} pro Monat fehlen ${end} ${chf(x.short)}.`),
       h('p', {}, [x.need !== null ? `Es reicht mit ${chf(x.need)} pro Monat` : 'Mehr sparen reicht bis dahin nicht', x.later ? `, oder wenn du ${months(x.later)} später mit Lernen beginnst` : '', '.']), x.need !== null && h('div', { class: 'row' }, setRate('rate-mehr', x.need))];
   const room = learning ? null : examRoom(S), f = learning ? null : savePlan(S), years = examYears(S), linked = years.filter(y => S.plans[y].items.some(i => i.id === 'pruefung')), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4), early = e.have ? 0 : [...examPaid(S)].reduce((n, [m, p]) => m < e.from ? n + p.a : n, 0);
-  return [flowOffer(e, x), h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs')))),
+  const picture = !learning && examTowers(e, x), tax = taxCard();
+  const status0 = h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, learning && bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs'))));
+  const side = [tax, status0,
     x.phase === 'vorher' && h('section', {}, h('p', {}, `Der Sparplan beginnt ${inMonth(e.from)}.`)),
     (x.phase === 'sparen' || x.work && x.keep > 0) && h('section', { 'data-k': 'jetzt' }, h('h2', {}, showMonth(now)), examMonth(x.rows.find(r => r.m === now), 0, 'Zurückgelegt')),
     !learning && h('section', { 'data-k': 'plan' }, h('h2', {}, 'Sparrate und Start'), h('div', { class: 'list' },
@@ -48,7 +65,8 @@ function examNow(e, x) {
       fold('ex-start', 2, [line('Sparstart', showMonth(e.from)), h('span', { class: 'side' }, `davor schon gespart: ${chf(e.have)}`)], () => [h('div', { class: 'fields' }, examPick('ex-from', 'Erster Sparmonat', e.from, shiftMonth(e.from < now ? e.from : now, -12), 72, v => { if (v >= e.learn) throw new Fail('ex-from', 'Der Sparstart muss vor dem Lernbeginn liegen'); e.from = v; }),
         amountField('ex-have', `Schon gespart am 1. ${showMonth(e.from)}`, e.have, n => { e.have = n; })), h('p', { class: 'side' }, 'Einzahlungen vor dem Sparstart zählt die App nicht aus den Buchungen. Rechne sie hier dazu.'),
         early > 0 && h('div', { class: 'row' }, plainBtn('ex-early', `${chf(early)} von vorher dazurechnen`, () => commit('ex-have', () => { e.have = early; }), 'link')),
-        toggle('ex-own', 'Liegt auf einem eigenen Sparkonto', e.own, v => commit('ex-own', () => { e.own = v; })), h('p', { class: 'side' }, 'Nur dann erscheint das Ersparte unter «Vermögen» zusätzlich zum Bankkonto.'), h('div', {}, status('ex-own'))]))),
+        toggle('ex-own', 'Liegt auf einem eigenen Sparkonto', e.own, v => commit('ex-own', () => { e.own = v; })), h('p', { class: 'side' }, 'Nur dann erscheint das Ersparte unter «Vermögen» zusätzlich zum Bankkonto.'), h('div', {}, status('ex-own'))])))];
+  return [flowOffer(e, x), split(picture, side) || [picture, side],
     !learning && h('section', { 'data-k': 'platz' }, h('h2', {}, 'Neben deinen Ausgaben'),
       f ? [h('div', { class: 'list', style: 'margin-bottom:14px' }, goCard('zu-vergleich', 3, [line('Es bleiben im Schnitt', chf(f.avg)), e.rate > f.avg ? h('span', { class: 'warn' }, `${chf(e.rate - f.avg)} weniger als deine Sparrate`) : h('span', { class: 'side' }, 'pro Monat, zum Vergleich')], { tab: 'plan' })),
         e.rate > 0 && (linked.length && linked.length === years.length ? h('p', { class: 'side' }, `Die Sparrate steht in deiner Planung ${linked.join(' und ')} und folgt jeder Änderung hier.`)
@@ -112,7 +130,7 @@ function investPart(e, x, room) {
       room && (avg > 0 ? h('p', {}, `Nach deiner Planung ${room.y} bleiben neben der Anwaltsprüfung im Schnitt ${chf(avg)} pro Monat zum Anlegen.`) : h('p', {}, `Nach deiner Planung ${room.y} bleibt neben der Anwaltsprüfung nichts zum Anlegen.`)),
       avg > 0 && x.short <= 0 && (fits ? h('p', { class: 'side' }, `Der Betrag steht in deiner Planung ${room.y}.`) : h('div', { class: 'row', style: 'margin:0 0 14px' }, action('anlegen-plan', `${chf(avg)} in die Planung ${room.y} übernehmen`, async step => { await step(1); planInvest(S, room, avg); return save() ? 'Übernommen' : null; }))),
       h('div', { class: 'list' }, z ? fold('anlegen-monat', 4, [line(`Frei im ${showMonth(m)}`, chf(Math.max(0, z.free))), h('span', { class: z.free < 0 ? 'warn' : 'side' }, z.free < 0 ? `${chf(-z.free)} zu wenig für den ganzen Plan` : `nach deinen Buchungen bis ${showDate(last)}`)], () => [
-          pairs([['Einnahmen', exact(z.inn)], ['Ausgaben', exact(-z.out)], z.tax > 0 && ['Für Steuern', exact(-z.tax)], z.later > 0 && ['Für seltene Rechnungen', exact(-z.later)], ['Für die Anwaltsprüfung', exact(-z.exam)], z.done !== 0 && ['Schon angelegt', exact(-z.done)], ['Noch frei zum Anlegen', exact(z.free), 'sum']]),
+          pairs([['Einnahmen', exact(z.inn)], ['Ausgaben', exact(-z.out)], z.tax !== 0 && [z.tax > 0 ? 'Für Steuern' : 'Aus der Steuerrückstellung', exact(-z.tax)], z.later > 0 && ['Für seltene Rechnungen', exact(-z.later)], ['Für die Anwaltsprüfung', exact(-z.exam)], z.done !== 0 && ['Schon angelegt', exact(-z.done)], ['Noch frei zum Anlegen', exact(z.free), 'sum']]),
           h('p', { class: 'side' }, 'Der Betrag stimmt erst, wenn alle Buchungen des Monats importiert sind.')])
         : h('div', { class: 'card pad in' }, h('p', { class: 'side' }, soon && m ? `Ab ${showMonth(S.begin)} siehst du hier, wie viel im Monat zum Anlegen übrig ist.` : 'Sobald du Buchungen importierst, siehst du hier, wie viel im Monat zum Anlegen übrig ist.')),
         total !== 0 && goCard('zu-anlagen', 5, [line(`Angelegt ${year}`, chf(total)), h('span', { class: 'side' }, 'Stand der Anlagen unter «Vermögen»')], { tab: 'vermoegen' }))]);

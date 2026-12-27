@@ -1,0 +1,45 @@
+// Sparplan-Übersicht mit Grafik, Steuerrückstellung samt Zahlung, Vergleich pro Jahr. Alle Beträge sind erfunden.
+require('./lib')({reducedMotion:'reduce',viewport:{width:390,height:844},deviceScaleFactor:process.env.BILD?2:1,colorScheme:process.env.DUNKEL?'dark':'light'},async T=>{const {p,A,k,w}=T,S=(f,a)=>p.evaluate(f,a),bild=async n=>process.env.BILD&&(await w(300),await p.screenshot({path:process.env.BILD+n+'.png',fullPage:false})),body=async()=>(await T.body()).replaceAll('\u00a0',' '),text=async n=>(await k(n).innerText()).replaceAll('\u00a0',' ').replace(/\s+/g,' ');
+const zeit=async d=>{await p.clock.setFixedTime(new Date(d));};await zeit('2026-12-27T12:00:00');await p.reload();
+const daten=()=>{S=emptyState();S.begin='2027-03';const l=[['Lohn netto','lohn',540000,1,4],['Lohn netto, ab 8. März','lohn',418000,12,3],['Miete','wohnen',140000,1,3],['Umzug und Einrichtung','wohnen',180000,12,3],['Krankenkasse','gesundheit',32000,1,3],['Lebensmittel','lebensmittel',45000,1,3],['Restaurant','restaurant',17000,1,3],['ÖV','oev',13000,1,3],['Freizeit','freizeit',19000,1,3],['Ferien','reisen',150000,12,7]];
+S.plans[2027]={start:500000,goal:0,tax:{a:45000,m:3,s:0},items:l.map(([n,c,a,r,m],i)=>({id:'p'+i,n,c:ownCat(S.cats,c)?.id||c,a,r,m,e:12}))};
+S.exam={...newExam(S,'2026-12'),have:100000,rate:150000,items:[{id:'a',n:'Wohnen',a:300000,r:1}]};linkPlan(S,true);save()};
+await S(daten);await S(()=>{S.exam.items=[['Wohnen',110000,1],['Lebensmittel',50000,1],['Gesundheit',35000,1],['Alltag',20000,1],['Prüfung',300000,0]].map(([n,a,r],i)=>({id:'e'+i,n,a,r}));linkPlan(S);save()});
+const stand=()=>S(()=>go({tab:'pruefung',exam:'stand'}));
+// vor dem Beginn: noch nichts zurückgelegt, fällig im ersten April nach dem Lohnjahr
+await stand();let t=await text('steuern');A.equal(t,"Steuern 0 von 6'300 450 pro Monat Fällig im April 2028");
+const g=await S(()=>{const x=examStatus(S),l=[...document.querySelectorAll('.shape')].map(e=>e.getBoundingClientRect().height);return{l,target:x.target,proj:x.proj,cost:x.mon*x.n+x.once,n:document.querySelectorAll('.block').length}});A.equal(g.cost,g.target);A(Math.abs(g.l[0]-262)<2||Math.abs(g.l[1]-262)<2,String(g.l));A(Math.abs(g.l[0]/g.l[1]-g.target/Math.max(g.target,g.proj))<.02);await bild('spar');
+await k('ex-braucht').click();await w();A.equal(await S(()=>ui.exam),'bedarf');await stand();await k('h-zu-steuern').click();await w(300);A.deepEqual(await S(()=>[ui.tab,ui.year,ui.open]),['planung','2027','p-tax']);
+
+// Monat für Monat zurückgelegt
+await zeit('2027-05-10T12:00:00');await stand();A.equal(await text('steuern'),"Steuern 1'350 von 6'300 450 pro Monat Fällig im April 2028");await bild('mai');
+// bezahlt im April 2028: geht von der Rückstellung weg, danach zählt der nächste April
+await zeit('2028-04-20T12:00:00');A.equal(await S(()=>taxNext(S).bal),630000);
+await S(()=>{addTx(S.tx,[{d:'2028-04-12',t:'Steueramt',a:-500000,c:'steuern'},{d:'2028-04-25',t:'Lohn',a:540000,c:'lohn'},{d:'2028-04-02',t:'Miete',a:-140000,c:'wohnen'}]);save()});await stand();t=await text('steuern');A(/^Steuern 1'300 von 6'700 450 pro Monat Fällig im April 2029 CHF 5'000 im April bezahlt$/.test(t),t);await k('steuern').scrollIntoViewIfNeeded();await bild('bezahlt');
+await S(()=>go({tab:'monat',scope:'monat',month:'2028-04'}));t=await body();A(/Aus Steuerrückstellung/.test(t),t);await bild('verlauf');
+// der Zahlungsmonat zählt die Steuern nicht doppelt
+A.deepEqual(await S(()=>{const s=JSON.parse(JSON.stringify(S));s.plans[2028]={start:0,goal:0,tax:{a:45000,m:1,s:planMonths(s,'2027')[11].tax},items:nextItems(s.plans[2027].items).map((i,n)=>({id:'n'+n,...i}))};const m=monthVersus(s,'2028-04'),i=investMonth(s,'2028-04');return[m.spent,i.tax,i.out]}),[185000,45000-500000,640000]);
+// mehr bezahlt als zurückgelegt, Zahlung im März, Zahlung im Mai, Rückerstattung
+const mit=(l,now,vor)=>S(([l,now,vor])=>{const s=JSON.parse(JSON.stringify(S));s.tx=s.tx.filter(t=>catOf(s,t).id!=='steuern');addTx(s.tx,l.map(([d,a])=>({d,t:'Steueramt '+d,a,c:'steuern'})));if(vor)s.plans[2027].items.push({id:'st',n:'Steuerzahlung',c:'steuern',r:12,e:12,...vor});const n=taxNext(s,now);return[n.bal,n.m,n.a,n.then]},[l,now,vor]);
+A.deepEqual(await mit([['2028-04-05',-900000]],'2028-04'),[0,'2029-04',540000,540000]);
+A.deepEqual(await mit([['2028-03-05',-500000]],'2028-03'),[85000,'2029-04',670000,670000]);
+A.deepEqual(await mit([['2028-03-05',-500000]],'2028-04'),[130000,'2029-04',670000,670000]);
+A.deepEqual(await mit([['2028-05-05',-500000]],'2028-05'),[175000,'2029-04',670000,670000]);
+A.deepEqual(await mit([['2028-05-05',20000]],'2028-05'),[675000,'2029-04',1170000,1170000]);
+// eigener Posten geht vor, eine Teilzahlung senkt den Rest
+A.deepEqual(await mit([],'2027-05',{a:300000,m:9}),[135000,'2027-09',300000,315000]);
+A.deepEqual(await mit([['2027-08-05',-100000]],'2027-08',{a:300000,m:9}),[170000,'2027-09',200000,215000]);
+// ohne Rückstellung keine Karte, mit eigenem Lohn in der Lernzeit und mit Überschuss stimmt die Grafik
+await zeit('2026-12-27T12:00:00');await S(()=>{S.tx=[];S.exam.pay=100000;S.exam.rate=250000;S.plans[2027].tax={a:0,m:3,s:0};linkPlan(S);save()});await stand();A.equal(await k('steuern').count(),0);t=await text('bild');A(/Lohn/.test(t)&&!/Es fehlen/.test(t),t);await bild('lohn');
+await S(()=>{S.exam.items=[];save()});await stand();A.equal(await k('bild').count(),0);await S(daten);
+// Vergleich pro Jahr: ergibt zusammen dasselbe wie die einzelnen Monate, bleibt auch im Mai ganz
+await S(()=>go({tab:'plan'}));await k('vy-jahr').click();await w();t=await body();A(/Einnahmen CHF .*, März bis Dezember 2027/.test(t)&&/Es fehlen in diesem Jahr/.test(t)&&!/Zu wenig Lohn|Differenz/.test(t),t);await bild('jahr');
+const j=()=>S(()=>{const v=versus(S),l=yearVersus(S,v.want);return l.map(z=>({y:z.y,n:z.rows.length,ok:z.inn===z.spend+z.move+z.free&&z.gap===Math.max(0,z.want-z.free),b:spendBlocks(z).reduce((n,b)=>n+b.a,0)-z.spend,d:Math.abs(z.rows.reduce((n,r)=>n+r.want-r.free,0)-(z.want-z.free))<100,want:z.want===v.want*z.rows.length,free:z.free}))});
+let l=await j();A.deepEqual(l.map(({free,...z})=>z),[{y:'2027',n:10,ok:true,b:0,d:true,want:true},{y:'2028',n:4,ok:true,b:0,d:true,want:true}]);
+await k('schritte').scrollIntoViewIfNeeded();await bild('schritte');await k('jahre').scrollIntoViewIfNeeded();await bild('jahre');
+await k('next').click();await w();A(/Januar bis April 2028/.test(await body()));await k('next').click();await w();A.equal(await S(()=>ui.vy),'2028');await k('prev').click();await w();A.equal(await S(()=>ui.vy),'2027');
+await zeit('2027-05-10T12:00:00');A.deepEqual((await j()).map(z=>[z.n,z.free]),l.map(z=>[z.n,z.free]));await zeit('2026-12-27T12:00:00');
+for(const width of [320,390,768,1300]){await p.setViewportSize({width,height:900});for(const f of ['2027','2028','spar']){await S(f=>f==='spar'?go({tab:'pruefung',exam:'stand'}):go({tab:'plan',vy:f}),f);await w();A(await S(()=>document.documentElement.scrollWidth<=innerWidth),width+f);A(await p.$$eval('.year .num,.steps span,.block',l=>l.every(e=>e.scrollWidth<=e.clientWidth+2&&(!e.matches('.block')||[...e.children].every(c=>c.scrollWidth<=c.clientWidth+1&&c.offsetHeight<25)||innerWidth<390))),width+f);await bild('w'+width+f)}}
+await k('bereich-plan').click();await w();await k('vy-monat').click();await w();A(/pro Monat/.test(await body()));
+await S(()=>startDemo());for(const f of ['2027','spar']){await S(f=>f==='spar'?go({tab:'pruefung',exam:'stand'}):go({tab:'plan',vy:f}),f);await w();await bild('demo'+f)}
+}).then(()=>console.log('n36 OK'),e=>{console.error(e);process.exit(1)});

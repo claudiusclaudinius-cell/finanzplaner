@@ -4,11 +4,13 @@ const navOf = tab => AREAS.some(a => a[0] === tab) ? 'plan' : tab;
 /* Oberkategorien mit ihren Beträgen, grösste zuletzt. amount liefert den Betrag einer Kategorie. */
 const groupSums = amount => catTree(c => amount(c) !== 0).map(g => ({ n: g.id === OPEN ? 'Übriges' : g.n || catName(g.id), a: g.list.reduce((n, [c]) => n + amount(c), 0) })).sort((p, q) => p.a - q.a);
 const MAX_BLOCKS = 8;
-function spendBlocks(v) {
-  let list = groupSums(c => v.by.get(c.id) || 0).map(b => ({ ...b, a: francs(b.a) })).filter(b => b.a > 0).sort((p, q) => p.a - q.a);
+const spendBlocks = v => fitBlocks(groupSums(c => v.by.get(c.id) || 0), v.spend);
+/* Höchstens acht Teile in ganzen Franken, die zusammen total ergeben, grösster zuletzt */
+function fitBlocks(all, total) {
+  let list = all.map(b => ({ ...b, a: francs(b.a) })).filter(b => b.a > 0).sort((p, q) => p.a - q.a);
   if (!list.length) return list;
   if (list.length > MAX_BLOCKS) { const small = list.filter(b => b.n !== 'Übriges').slice(0, list.length - MAX_BLOCKS + 1), rest = list.filter(b => !small.includes(b) && b.n !== 'Übriges'); list = [...rest, { n: 'Übriges', a: list.reduce((n, b) => n + b.a, 0) - rest.reduce((n, b) => n + b.a, 0) }].sort((p, q) => p.a - q.a); }
-  list.at(-1).a += v.spend - list.reduce((n, b) => n + b.a, 0);      // Rundung auf ganze Franken
+  list.at(-1).a += total - list.reduce((n, b) => n + b.a, 0);      // Rundung auf ganze Franken
   return list;
 }
 /* Eine Säule als zusammenhängende Form. Kleine Teile bekommen eine Mindesthöhe für den Text, dafür gibt der grösste etwas ab: So bleibt die Gesamthöhe im Massstab. */
@@ -26,6 +28,30 @@ function tower(k, title, total, list, scale, to) {
     h('span', { class: 'side' }, title), h('span', { class: 'big' }, plain(total)),
     h('span', { class: 'stack' }, h('span', { class: 'shape' }, list.map((b, i) => h('span', { class: 'block' + (b.cls ? ' ' + b.cls : ''), style: `height:${hs[i].toFixed(1)}px${b.cls ? '' : ';background:' + tone(list.length > 1 ? i / (list.length - 1) : 1)}` }, h('span', { class: 'name' }, b.n), h('span', {}, plain(b.v ?? b.a)))))));
 }
+/* Rechte Säule: was auf die Seite soll, wie viel davon gedeckt ist und was fehlt oder übrig bleibt */
+function asideBlocks(v) {
+  const covered = Math.min(v.want, Math.max(0, v.free)), left = Math.max(0, v.free - v.want);
+  return [left > 0 && { n: 'Übrig', a: left, cls: 'left' }, v.gap > 0 && { n: 'Es fehlen', a: Math.min(v.gap, v.want), v: v.gap, cls: 'miss' }, v.move > 0 && { n: 'Eigene Konten', a: v.move, cls: 'own' }, covered > 0 && { n: v.gap > 0 ? 'Gedeckt' : 'Sparplan', a: covered, cls: 'have' }].filter(Boolean);
+}
+const twoTowers = (v, spend, aside, plan, saving) => { const sum = l => l.reduce((n, b) => n + b.a, 0), scale = (WIDE.matches ? 330 : 270) / Math.max(1, sum(spend), sum(aside));
+  return h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite', v.want + v.move, aside, scale, saving)); };
+/* Monate eines Jahres als eine Form: unten ausgeben, darüber auf die Seite, zuoberst was fehlt oder übrig bleibt */
+function monthSteps(rows) {
+  const parts = r => { const gap = Math.max(0, r.want - r.free), left = Math.max(0, r.free - r.want), put = Math.min(r.want, Math.max(0, r.free)) + r.move; return [['left', 'Übrig', left], ['miss', 'Es fehlen', gap], ['have', 'Auf die Seite', put], ['out', 'Ausgeben', Math.max(0, r.spend + Math.min(0, r.free))]]; };
+  const list = rows.map(r => ({ m: r.m, p: parts(r) })), max = Math.max(1, ...list.map(r => r.p.reduce((n, x) => n + x[2], 0))), used = [3, 2, 1, 0].filter(i => list.some(r => r.p[i][2] >= 100));
+  return h('div', { class: 'card pad in' }, h('div', { class: 'keys' }, used.map(i => h('span', { class: 'key ' + list[0].p[i][0] }, list[0].p[i][1]))),
+    h('div', { class: 'steps' }, list.map(r => h('div', { 'data-k': 'st-' + r.m, role: 'img', 'aria-label': `${showMonth(r.m)}: ${r.p.filter(x => x[2] >= 100).reverse().map(x => `${x[1]} ${chf(x[2])}`).join(', ')}` }, h('div', { class: 'step' }, r.p.map(([cls, , a]) => a > 0 && h('i', { class: cls, style: `height:${(a / max * 100).toFixed(3)}%` }))), h('span', {}, MON[+r.m.slice(5) - 1][1].slice(0, 3))))));
+}
+function viewCompareYear(v, all, top) {
+  const at0 = Math.max(0, all.findIndex(x => x.y === ui.vy)), x = all[at0], left = x.free - x.want, saving = { tab: 'pruefung', exam: 'stand' }, sum = k => all.reduce((n, z) => n + z[k], 0);
+  const row = (k, name, side, a, b, d) => h('div', { class: 'year', 'data-k': 'vj-' + k }, h('span', {}, name, side && h('span', { class: 'side' }, side)), h('span', { class: 'num' }, plain(a)), h('span', { class: 'num' }, plain(b)), h('span', { class: 'num' + (d < 0 ? ' warn' : '') }, h('span', { class: 'side' }, d < 0 ? 'Es fehlen' : 'Übrig'), plain(Math.abs(d))));
+  const part = z => z.first.endsWith('-01') ? z.last.endsWith('-12') ? '' : `bis ${MONTHS[+z.last.slice(5) - 1]}` : z.last.endsWith('-12') ? `ab ${MONTHS[+z.first.slice(5) - 1]}` : `${MON[+z.first.slice(5) - 1][1]} bis ${MON[+z.last.slice(5) - 1][1]}`;
+  const picture = h('section', { 'data-k': 'zwei' }, twoTowers(x, spendBlocks(x), asideBlocks(x), { tab: 'planung', year: x.y, part: 'uebersicht' }, saving));
+  const rest = [h('section', { 'data-k': 'schritte' }, h('h2', {}, 'Monat für Monat'), monthSteps(x.rows)),
+    h('section', { 'data-k': 'jahre' }, h('h2', {}, all.length > 1 ? 'Alle Jahre' : 'Das Jahr'), h('div', { class: 'card pad in' }, h('div', { class: 'year side' }, h('span'), h('span', { class: 'num' }, 'Ausgeben'), h('span', { class: 'num' }, 'Auf die Seite'), h('span')),
+      all.map(z => row(z.y, z.y, part(z), z.spend, z.want + z.move, z.free - z.want)), all.length > 1 && row('alle', 'Zusammen', '', sum('spend'), sum('want') + sum('move'), sum('free') - sum('want'))))];
+  return { key: 'vergleich-jahr', top, period: [x.y, n => { const to = all[at0 + n]; if (to) settle({ vy: to.y }); }], label: left < 0 ? 'Es fehlen in diesem Jahr' : 'Übrig in diesem Jahr', number: chf(Math.abs(left)), sub: `Einnahmen ${chf(x.inn)}, ${monthSpan(x.first, x.last)}`, body: split(picture, rest) || [picture, rest] };
+}
 const monthWhole = m => isWhole(firstDay(S), dataTill(S), spanOf('monat', m));
 function viewCompare() {
   const e = S.exam, base = { key: 'vergleich', number: 'Vergleich', word: true }, now = thisMonth(), months = plannedMonths(S);
@@ -39,14 +65,14 @@ function viewCompare() {
   const v = versus(S);
   if (!v) { const y = [now, e.from, S.begin || ''].sort().at(-1).slice(0, 4); return first('Zuerst der Lohn', `Für den Vergleich braucht es Lohn und Ausgaben in der Planung ${y}.`, 'vg-planung', `Zur Planung ${y}`, { tab: 'planung', year: y }); }
   if (!v.target) return first('Zuerst der Bedarf', 'Trag ein, was die Lernzeit kostet. Daraus ergibt sich, wie viel du zurücklegen musst.', 'vg-bedarf', 'Bedarf eintragen', { tab: 'pruefung', exam: 'bedarf' });
-  const spend = spendBlocks(v), covered = Math.min(v.want, Math.max(0, v.free)), left = Math.max(0, v.free - v.want), year = v.first.slice(0, 4);
-  const aside = [left > 0 && { n: 'Übrig', a: left, cls: 'left' }, v.gap > 0 && { n: 'Es fehlen', a: Math.min(v.gap, v.want), v: v.gap, cls: 'miss' }, v.move > 0 && { n: 'Eigene Konten', a: v.move, cls: 'own' }, covered > 0 && { n: v.gap > 0 ? 'Gedeckt' : 'Sparplan', a: covered, cls: 'have' }].filter(Boolean);
-  const sum = l => l.reduce((n, b) => n + b.a, 0), scale = (WIDE.matches ? 330 : 270) / Math.max(1, sum(spend), sum(aside)), plan = { tab: 'planung', year, part: 'uebersicht' }, saving = { tab: 'pruefung', exam: 'stand' };
+  const years = yearVersus(S, v.want), top = segments('vy', ui.vy ? 'jahr' : 'monat', [['monat', 'Pro Monat'], ['jahr', 'Pro Jahr']], z => go({ vy: z === 'jahr' ? (years.find(q => q.y === thisMonth().slice(0, 4)) || years[0]).y : '' }));
+  if (ui.vy && years.length) return viewCompareYear(v, years, top);
+  const spend = spendBlocks(v), aside = asideBlocks(v), left = Math.max(0, v.free - v.want), year = v.first.slice(0, 4), plan = { tab: 'planung', year, part: 'uebersicht' }, saving = { tab: 'pruefung', exam: 'stand' };
   const ways = v.gap > 0 ? [goCard('vg-weniger', 1, twoLines('Weniger ausgeben', `${chf(v.gap)} pro Monat`), plan), v.met ? goCard('vg-senken', 2, twoLines('Oder Sparrate senken', `auf ${chf(v.need)}`), saving) : v.later && goCard('vg-spaeter', 2, twoLines('Oder später lernen', `etwa ab ${showMonth(v.later)}`), { tab: 'pruefung', exam: 'bedarf' })]
     : [left > 0 && goCard('vg-anlegen', 1, twoLines('Übrig zum Anlegen', `${chf(left)} pro Monat`), saving)];
   if (e.rate < v.want) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate erhöhen' : 'Sparrate festlegen', `auf ${chf(v.want)}${e.rate ? `, heute ${chf(e.rate)}` : ''}`), saving));
-  return { key: 'vergleich', label: v.gap > 0 ? 'Es fehlen pro Monat' : 'Übrig pro Monat', number: chf(v.gap > 0 ? v.gap : left), sub: `Einnahmen im Schnitt ${chf(v.inn)}, ${monthSpan(v.first, v.last)}`, body: [
-    h('section', { 'data-k': 'zwei' }, h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite', v.want + v.move, aside, scale, saving)),
+  return { key: 'vergleich', top, label: v.gap > 0 ? 'Es fehlen pro Monat' : 'Übrig pro Monat', number: chf(v.gap > 0 ? v.gap : left), sub: `Einnahmen im Schnitt ${chf(v.inn)}, ${monthSpan(v.first, v.last)}`, body: [
+    h('section', { 'data-k': 'zwei' }, twoTowers(v, spend, aside, plan, saving),
       v.open.map(([y, n]) => h('p', { class: 'warn', style: 'margin:14px 0 0' }, `${many(n, 'Posten', 'Posten')} ${y} ohne Betrag. `, plainBtn('vg-offen-' + y, 'Ergänzen', () => go({ tab: 'planung', year: y, part: 'posten' }), 'link')))),
     ways.some(Boolean) && h('section', { 'data-k': 'wege' }, h('h2', {}, v.gap > 0 ? 'So geht es auf' : 'Es geht auf'), h('div', { class: 'card group' }, ways)), past] };
 }

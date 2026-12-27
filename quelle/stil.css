@@ -239,14 +239,34 @@ option { background: var(--card); color: var(--text); }
 .big { display: block; font: 500 28px/1.15 var(--serif); font-variant-numeric: tabular-nums; }
 .stack { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; margin-top: 12px; }
 .shape { display: block; border-radius: 10px; overflow: hidden; }
-.block { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 12px; color: #2c3333; font-size: 14.5px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.block { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 0 11px; color: #2c3333; font-size: 14.5px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .block .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block > :last-child { flex: none; }
 .block.have { background: var(--saved); color: #ffffff; }
 .block.own { background: #7ea8ac; }
 .block.left { background: #d3e6e4; }
 .block.miss { background: #e6cfa3; color: #5e3f00; font-weight: 600; }
 .both { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .both .card > * { display: block; margin-top: 0; }
+.block-line { display: block; }
+section[data-k="steuern"] { margin-top: 14px; }
+.columns > div > section[data-k="steuern"]:first-child { margin-top: 0; }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 14px; color: var(--side); font-size: 14px; }
+.key::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+.key.out::before, .step .out { background: #a5c9ca; }
+.key.have::before, .step .have { background: var(--saved); }
+.key.miss::before, .step .miss { background: #e6cfa3; }
+.key.left::before, .step .left { background: #d3e6e4; }
+.steps { display: flex; }
+.steps > div { flex: 1; min-width: 0; text-align: center; color: var(--side); font-size: 12.5px; }
+.step { display: flex; flex-direction: column; justify-content: flex-end; height: 200px; margin: 0 -.3px 6px; }
+.step i { display: block; }
+.year { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1fr; gap: 8px; align-items: end; padding: 3px 0; }
+[data-k="card-zu-steuern"] .track { background: color-mix(in srgb, var(--soft) 50%, var(--card)); }
+.year .num { text-align: right; }
+.year .side { display: block; }
+.year.side { padding-top: 0; }
+@media (max-width: 360px) { .steps > div { font-size: 10.5px; } .year { gap: 5px; font-size: 14.5px; } .year .side, .year.side { font-size: 12.5px; } }
 .rows .line { display: flex; justify-content: space-between; gap: 12px; }
 @media (max-width: 360px) { .block { padding: 0 8px; font-size: 13px; } }
 @media (min-width: 1000px) { .towers { gap: 20px; } .block { font-size: 16px; } }

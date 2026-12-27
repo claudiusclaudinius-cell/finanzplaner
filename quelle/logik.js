@@ -810,27 +810,42 @@ function savePlan(s, now = thisMonth()) {
   const x = examStatus(s, now), sum = rows.reduce((n, r) => n + r.free, 0), paid = rows[0].m === now ? x.paid : 0, used = [...new Set(rows.map(r => r.guess || r.m.slice(0, 4)))];
   return { rows, avg: Math.floor(sum / rows.length), total: x.total, proj: x.total + sum - Math.min(paid, Math.max(0, rows[0].free)), target: x.target, open: used.map(y => [y, planSpend(s, y).open.filter(i => !follows(i)).length]).filter(o => o[1]), guess: rows.find(r => r.guess) };
 }
-/* Plan und Sparplan nebeneinander, im Schnitt pro Monat bis zum Lernbeginn und in ganzen Franken.
+/* Plan und Sparplan nebeneinander, im Schnitt pro Monat bis zum Lernbeginn und in ganzen Franken. Grundlage ist überall savePlan: Was fehlt, ist in Vergleich, Sparplan, Prognose und Startseite derselbe Betrag (miss für die ganze Zeit).
    spend = Ausgaben samt Steuerrückstellung, move = Umbuchungen auf eigene Konten, free = was davon übrig bleibt, want = was das Ziel pro Monat braucht, damit jede Änderung am Bedarf durchschlägt; die eigene Sparrate zählt hier nicht, gap = was fehlt.
    met = das Übrige reicht für den Zielbetrag. later = Lernbeginn, bei dem es mit dem Übrigen reichen würde. */
 const francs = a => Math.round(a / 100) * 100;
 function versus(s, now = thisMonth()) {
   const f = savePlan(s, now); if (!f) return null;
   const e = s.exam, n = f.rows.length, avg = g => f.rows.reduce((z, r) => z + g(r), 0) / n, by = new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, avg(r => r.by.get(c.id))]));
-  const free = francs(f.avg), t = taxCat(s), inn = francs(avg(r => r.inn)), move = francs(avg(r => r.move)), miss = f.target - f.proj, met = miss <= 0, x = examStatus(s, now);
-  const need = f.total >= f.target ? 0 : met ? Math.min(x.need ?? Infinity, Math.max(0, free)) : x.need > free ? x.need : free + Math.ceil(miss / n / 1000) * 1000, want = need, k = !met && f.avg > 0 ? Math.ceil(miss / f.avg) : 0;
+  const free = francs(f.avg), t = taxCat(s), inn = francs(avg(r => r.inn)), move = francs(avg(r => r.move)), miss = f.target - f.proj, met = miss <= 0;
+  const per = f.rows.reduce((z, r) => z + r.free, 0) / n + miss / n, need = francs(Math.max(0, per)), want = need, k = !met && f.avg > 0 ? Math.ceil(miss / f.avg) : 0;
   if (t) by.set(t.id, by.get(t.id) + avg(r => r.tax));      // Die Rückstellung gehört zu den Steuern und damit zu den Fixkosten
-  return { first: f.rows[0].m, last: f.rows.at(-1).m, inn, move, free, spend: inn - move - free, by, target: f.target, met, need, want, gap: Math.max(0, want - free), later: k && k <= 36 ? shiftMonth(e.learn, k) : '', open: f.open };
+  return { first: f.rows[0].m, last: f.rows.at(-1).m, inn, move, free, spend: inn - move - free, by, target: f.target, met, miss, need, want, gap: Math.max(0, want - free), later: k && k <= 36 ? shiftMonth(e.learn, k) : '', open: f.open };
 }
-/* Dasselbe je Jahr, vom Beginn der Planung bis zum Lernbeginn, damit das Jahr auch später ganz bleibt. want = was der Sparplan pro Monat braucht, aus versus. */
-function yearVersus(s, want) {
+/* Dasselbe je Jahr, vom Beginn der Planung bis zum Lernbeginn, damit das Jahr auch später ganz bleibt. v = versus. Vergangene Monate sind abgerechnet und fordern nichts mehr, so ergibt die Summe genau, was noch fehlt. */
+function yearVersus(s, v) {
   const f = savePlan(s, s.begin || s.exam.from); if (!f) return [];
   const t = taxCat(s), sum = (l, g) => l.reduce((n, r) => n + g(r), 0);
-  return [...new Set(f.rows.map(r => r.m.slice(0, 4)))].map(y => {
+  const out = [...new Set(f.rows.map(r => r.m.slice(0, 4)))].map(y => {
     const l = f.rows.filter(r => r.m.startsWith(y)), by = new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, sum(l, r => r.by.get(c.id) + (c.id === t?.id ? r.tax : 0))]));
-    const inn = francs(sum(l, r => r.inn)), move = francs(sum(l, r => r.move)), free = francs(sum(l, r => r.free)), all = want * l.length;
-    return { y, first: l[0].m, last: l.at(-1).m, inn, move, free, spend: inn - move - free, by, want: all, gap: Math.max(0, all - free), rows: l.map(r => ({ m: r.m, inn: r.inn, spend: r.inn - r.move - r.free, move: r.move, free: r.free, want })) };
+    const inn = francs(sum(l, r => r.inn)), move = francs(sum(l, r => r.move)), free = francs(sum(l, r => r.free)), want = r => r.m < v.first ? r.free : v.want, all = francs(sum(l, want));
+    return { y, first: l[0].m, last: l.at(-1).m, inn, move, free, spend: inn - move - free, by, want: all, gap: Math.max(0, all - free), rows: l.map(r => ({ m: r.m, inn: r.inn, spend: r.inn - r.move - r.free, move: r.move, free: r.free, want: want(r) })) };
   });
+  /* Rundung auf ganze Franken: der Rest kommt ins letzte Jahr */
+  const z = out.at(-1); if (v.want > 0) { z.want += francs(v.miss) - out.reduce((n, o) => n + o.want - o.free, 0); z.gap = Math.max(0, z.want - z.free); }
+  return out;
+}
+/* Stand des Sparplans mit der Aussicht bis zum Lernbeginn. Mit geplantem Lohn zählt, was laut Planung übrig bleibt, denn mehr lässt sich nicht zurücklegen, sonst die eigene Sparrate.
+   avg = im Schnitt übrig pro Monat, null ohne Planung. tight = die Sparrate ist höher als das. gap = was pro Monat fehlt. byRate = Betrag mit der eigenen Sparrate. */
+function examView(s, now = thisMonth()) {
+  const x = examStatus(s, now), v = x.phase === 'lernen' || x.phase === 'fertig' ? null : versus(s, now), e = s.exam; if (!v) return { ...x, avg: null, tight: false, gap: Math.max(0, x.short > 0 && x.need !== null ? x.need - e.rate : 0), byRate: x.proj };
+  const f = savePlan(s, now), left = new Map(f.rows.map(r => [r.m, r.free])); let bal = 0, own = false;
+  const rows = x.rows.map(r => {
+    if (r.m < now) { bal = r.bal; own = true; return r; } if (!own) { bal = e.have; own = true; }
+    if (r.m >= e.learn) { bal += r.plan; return { ...r, bal }; }
+    const plan = left.get(r.m) || 0; bal += r.m === now ? r.paid + plan - Math.min(r.paid, Math.max(0, plan)) : plan; return { ...r, plan, bal };
+  });
+  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: f.avg, tight: e.rate > Math.max(0, f.avg), gap: v.gap, byRate: x.proj };
 }
 /* Geplante Monate, für die es schon Buchungen gibt */
 const plannedMonths = s => [...new Set(s.tx.map(t => t.d.slice(0, 7)))].filter(m => m <= thisMonth() && planBudget(s, m)).sort();

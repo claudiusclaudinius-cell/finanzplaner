@@ -14,7 +14,7 @@ const split = (left, right) => WIDE.matches ? h('div', { class: 'columns' }, h('
 
 /* ---------- Start: Sparziel, was zu tun ist und die nächsten grossen Zahlungen. Der Rückblick steht im «Verlauf». So wenig Text wie möglich, Erklärungen stehen in den Ansichten dahinter. ---------- */
 function viewHome() {
-  const e = S.exam, x = e && examStatus(S), goal = x && x.target > 0, age = dataAge(), learning = x && (x.phase === 'lernen' || x.phase === 'fertig');
+  const e = S.exam, x = e && examView(S), goal = x && x.target > 0, age = dataAge(), learning = x && (x.phase === 'lernen' || x.phase === 'fertig');
   const head = goal ? { label: learning ? 'Noch vorhanden' : 'Gespart', number: chf(x.total), meter: x.total / x.target, sub: [['Ziel', chf(x.target)], !learning && ['Fehlt noch', chf(Math.max(0, x.target - x.total))], learning ? ['Prüfung', showMonth(nextExam(e))] : ['Lernbeginn', showMonth(e.learn)]] }
     : { number: 'Sparziel', word: true, sub: 'Noch nicht festgelegt' };
   const plan = goal ? homeGoal(e, x, learning) : h('section', { 'data-k': 'ziel' }, plainBtn('ziel-neu', 'Sparziel festlegen', () => go({ tab: 'pruefung', exam: e ? 'bedarf' : 'stand' }), 'btn main'));
@@ -40,10 +40,10 @@ function homeGoal(e, x, learning) {
   return h('section', { class: 'list', 'data-k': 'ziel' },
     !e.flow && !learning && goCard('ablauf-neu', 0, [h('span', { class: 'name' }, 'Neuer Ablauf für Zürich'), h('br'), h('span', { class: 'side' }, 'Prüfen und übernehmen')], to),
     learning ? (x.phase === 'fertig' ? card('Lernzeit vorbei') : x.total >= x.soll ? card('Es reicht') : card('Es wird knapp', true, `${chf(x.soll - x.total)} zu wenig`))
-      : x.total >= x.target ? card('Ziel erreicht')
+      : x.total >= x.target && x.short <= 0 ? card('Ziel erreicht')
       : !e.rate ? card('Sparrate festlegen', false, x.need === null ? null : `Nötig: ${chf(x.need)} pro Monat`)
       : x.phase === 'vorher' ? card(`Beginnt ${inMonth(e.from)}`, false, x.short > 0 && x.need !== null ? `Nötig: ${chf(x.need)} pro Monat` : `${chf(e.rate)} pro Monat`)
-      : x.short <= 0 ? card('Auf Kurs', false, `${chf(e.rate)} pro Monat`)
+      : x.short <= 0 ? card('Auf Kurs', false, x.tight ? `Nötig: ${chf(x.need)} pro Monat` : `${chf(e.rate)} pro Monat`)
       : card('Noch nicht auf Kurs', true, x.need === null ? `${chf(x.short)} zu wenig` : `Nötig: ${chf(x.need)} pro Monat`), f && forecastCard(e, f, 1));
 }
 /* Kurzes Urteil über einen Zeitraum */
@@ -51,7 +51,7 @@ const verdict = r => { const [up, down, even] = !r.usuals ? ['über dem Budget',
   return !r.comparable ? 'Noch kein Vergleich möglich' : r.diff >= r.min ? `${chf(r.diff)} ${up}` : -r.diff >= r.min ? `${chf(-r.diff)} ${down}` : even; };
 /* Was das Verbesserte für das Sparziel bedeutet */
 function effect(sum, x) {
-  const e = S.exam, miss = e.rate && x.short > 0 && x.need !== null ? x.need - e.rate : 0;
+  const e = S.exam, miss = e.rate ? x.gap : 0;
   return `Zusammen ${chf(sum)}${miss > 0 ? `, fürs Ziel fehlen ${chf(miss)}` : ''}`;
 }
 function why(z) {
@@ -90,7 +90,7 @@ function viewReview() {
 }
 const refText = r => r.scope === 'woche' ? `aus ${r.refs} ${r.ref.inside ? 'anderen ' : ''}Wochen von ${monthSpan(r.ref.from.slice(0, 7), addDays(r.ref.to, 6).slice(0, 7))}` : r.ref.from === r.ref.to ? `aus ${showMonth(r.ref.from)}` : `aus ${r.ref.inside ? 'den anderen Monaten von ' : ''}${monthSpan(r.ref.from, r.ref.to)}`;
 function reviewParts(r) {
-  const week = r.scope === 'woche', name = week ? 'Woche' : 'Monat', running = !r.done && r.till < r.b, ex = S.exam && examStatus(S), goal = ex && ex.target > 0 && ['vorher', 'sparen'].includes(ex.phase) && ex.total < ex.target ? ex : null;
+  const week = r.scope === 'woche', name = week ? 'Woche' : 'Monat', running = !r.done && r.till < r.b, ex = S.exam && examView(S), goal = ex && ex.target > 0 && ['vorher', 'sparen'].includes(ex.phase) && ex.total < ex.target ? ex : null;
   if (!r.n) return h('section', { 'data-k': 'urteil' }, h('p', {}, r.a > r.till ? `Für diese${week ? '' : 'n'} ${name} ist noch nichts importiert.` : `In diese${week ? 'r' : 'm'} ${name} gibt es keine Buchungen.`));
   const title = running && r.comparable && r.diff < r.min ? `Bisher ${chf(r.spent)} von ${chf(r.frame)}` : verdict(r);
   const away = [...r.trips.map((x, i) => goCard('reise-' + x.t.id, i, tripHead(x), { tab: 'reisen', open: 'u-' + x.t.id })), !r.trips.length && r.loose >= 20000 && goCard('reise-neu', 0, [line('Warst du auf Reisen?', chf(r.loose)), h('span', { class: 'side' }, 'Mehrkosten berechnen')], { tab: 'reisen', newTrip: true })].filter(Boolean);

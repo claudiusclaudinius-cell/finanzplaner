@@ -43,7 +43,7 @@ function monthSteps(rows) {
     h('div', { class: 'steps' }, list.map(r => h('div', { 'data-k': 'st-' + r.m, role: 'img', 'aria-label': `${showMonth(r.m)}: ${r.p.filter(x => x[2] >= 100).reverse().map(x => `${x[1]} ${chf(x[2])}`).join(', ')}` }, h('div', { class: 'step' }, r.p.map(([cls, , a]) => a > 0 && h('i', { class: cls, style: `height:${(a / max * 100).toFixed(3)}%` }))), h('span', {}, MON[+r.m.slice(5) - 1][1].slice(0, 3))))));
 }
 function viewCompareYear(v, all, top) {
-  const at0 = Math.max(0, all.findIndex(x => x.y === ui.vy)), x = all[at0], plan = { tab: 'planung', year: x.y, part: 'uebersicht' }, left = x.free - x.want, saving = { tab: 'pruefung', exam: 'stand' }, sum = k => all.reduce((n, z) => n + z[k], 0), whole = sum('free') - sum('want'), count = all.reduce((n, z) => n + z.rows.length, 0), each = v.first === all[0].first ? Math.abs(v.free - v.want) : francs(Math.abs(whole) / count);
+  const at0 = Math.max(0, all.findIndex(x => x.y === ui.vy)), x = all[at0], plan = { tab: 'planung', year: x.y, part: 'uebersicht' }, left = x.free - x.want, saving = { tab: 'pruefung', exam: 'stand' }, sum = k => all.reduce((n, z) => n + z[k], 0), whole = sum('free') - sum('want'), each = Math.abs(v.free - v.want);
   const row = (k, name, side, a, b, d) => h('div', { class: 'year', 'data-k': 'vj-' + k }, h('span', {}, name, side && h('span', { class: 'side' }, side)), h('span', { class: 'num' }, plain(a)), h('span', { class: 'num' }, plain(b)), h('span', { class: 'num' + (d < 0 ? ' warn' : '') }, h('span', { class: 'side' }, d < 0 ? 'Es fehlen' : 'Übrig'), plain(Math.abs(d))));
   const part = z => z.first.endsWith('-01') ? z.last.endsWith('-12') ? '' : `bis ${MONTHS[+z.last.slice(5) - 1]}` : z.last.endsWith('-12') ? `ab ${MONTHS[+z.first.slice(5) - 1]}` : `${MON[+z.first.slice(5) - 1][1]} bis ${MON[+z.last.slice(5) - 1][1]}`;
   const picture = h('section', { 'data-k': 'zwei' }, twoTowers(x, spendBlocks(x), asideBlocks(x), plan, saving)), ways = planWays(v, x.gap, Math.max(0, left), 'in diesem Jahr', plan);
@@ -53,13 +53,15 @@ function viewCompareYear(v, all, top) {
       h('p', { class: 'side', 'data-k': 'vj-monat' }, `${whole < 0 ? 'Zum Sparplan fehlen' : 'Übrig sind'} ${chf(each)} pro Monat.`)))];
   return { key: 'vergleich-jahr', top, period: [x.y, n => { const to = all[at0 + n]; if (to) settle({ vy: to.y }); }], label: left < 0 ? 'Es fehlen in diesem Jahr' : 'Übrig in diesem Jahr', number: chf(Math.abs(left)), sub: `Einnahmen ${chf(x.inn)}, ${monthSpan(x.first, x.last)}`, body: split([picture, ways], rest) || [picture, ways, rest] };
 }
+/* Sparraten schlägt die App auf 10 Franken aufgerundet vor */
+const rateUp = a => Math.ceil(a / 1000) * 1000;
 /* Wege, wie der Plan aufgeht, für einen Monat oder ein Jahr. gap und left gelten für diese Zeit (unit), Sparrate und Lernbeginn immer für den ganzen Plan. */
 function planWays(v, gap, left, unit, plan) {
   const e = S.exam, saving = { tab: 'pruefung', exam: 'stand' };
   const ways = gap > 0 ? [goCard('vg-weniger', 1, twoLines('Weniger ausgeben', `${chf(gap)} ${unit}`), plan), v.later && goCard('vg-spaeter', 2, twoLines('Oder später lernen', `etwa ab ${showMonth(v.later)}`), { tab: 'pruefung', exam: 'bedarf' })]
     : [left > 0 && goCard('vg-anlegen', 1, twoLines('Übrig zum Anlegen', `${chf(left)} ${unit}`), saving)];
-  if (v.want > 0 && e.rate > v.want) ways.push(goCard('vg-senken', 3, twoLines('Sparrate senken möglich', `auf ${chf(v.want)}, heute ${chf(e.rate)}`), saving));
-  if (e.rate < v.want) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate erhöhen' : 'Sparrate festlegen', `auf ${chf(v.want)}${e.rate ? `, heute ${chf(e.rate)}` : ''}`), saving));
+  if (v.want > 0 && e.rate > rateUp(v.want)) ways.push(goCard('vg-senken', 3, twoLines('Sparrate senken möglich', `auf ${chf(rateUp(v.want))}, heute ${chf(e.rate)}`), saving));
+  if (e.rate < v.want) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate erhöhen' : 'Sparrate festlegen', `auf ${chf(rateUp(v.want))}${e.rate ? `, heute ${chf(e.rate)}` : ''}`), saving));
   return ways.some(Boolean) && h('section', { 'data-k': 'wege' }, h('h2', {}, gap > 0 ? 'So geht es auf' : 'Es geht auf'), h('div', { class: 'card group' }, ways));
 }
 const monthWhole = m => isWhole(firstDay(S), dataTill(S), spanOf('monat', m));
@@ -75,7 +77,7 @@ function viewCompare() {
   const v = versus(S);
   if (!v) { const y = [now, e.from, S.begin || ''].sort().at(-1).slice(0, 4); return first('Zuerst der Lohn', `Für den Vergleich braucht es Lohn und Ausgaben in der Planung ${y}.`, 'vg-planung', `Zur Planung ${y}`, { tab: 'planung', year: y }); }
   if (!v.target) return first('Zuerst der Bedarf', 'Trag ein, was die Lernzeit kostet. Daraus ergibt sich, wie viel du zurücklegen musst.', 'vg-bedarf', 'Bedarf eintragen', { tab: 'pruefung', exam: 'bedarf' });
-  const years = yearVersus(S, v.want), top = segments('vy', ui.vy ? 'jahr' : 'monat', [['monat', 'Pro Monat'], ['jahr', 'Pro Jahr']], z => go({ vy: z === 'jahr' ? (years.find(q => q.y === thisMonth().slice(0, 4)) || years[0]).y : '' }));
+  const years = yearVersus(S, v), top = segments('vy', ui.vy ? 'jahr' : 'monat', [['monat', 'Pro Monat'], ['jahr', 'Pro Jahr']], z => go({ vy: z === 'jahr' ? (years.find(q => q.y === thisMonth().slice(0, 4)) || years[0]).y : '' }));
   if (ui.vy && years.length) return viewCompareYear(v, years, top);
   const spend = spendBlocks(v), aside = asideBlocks(v), left = Math.max(0, v.free - v.want), year = v.first.slice(0, 4), plan = { tab: 'planung', year, part: 'uebersicht' }, saving = { tab: 'pruefung', exam: 'stand' };
   return { key: 'vergleich', top, label: v.gap > 0 ? 'Es fehlen pro Monat' : 'Übrig pro Monat', number: chf(v.gap > 0 ? v.gap : left), sub: `Einnahmen im Schnitt ${chf(v.inn)}, ${monthSpan(v.first, v.last)}`, body: [

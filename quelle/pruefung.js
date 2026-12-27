@@ -11,7 +11,7 @@ const partSpan = (from, n) => n === 1 ? showMonth(from) : `${from.slice(0, 4) ==
 function viewExam() {
   const e = S.exam;
   if (!e) return viewExamStart();
-  const x = examStatus(S), when = `${e.flow?.b ? 'mündliche ' : ''}Prüfung ${inMonth(e.exam)}`;
+  const x = examView(S), when = `${e.flow?.b ? 'mündliche ' : ''}Prüfung ${inMonth(e.exam)}`;
   const part = { stand: examNow, prognose: examForecast, bedarf: examNeed, monate: examMonths }[ui.exam];
   const f = ui.exam === 'prognose' && x.phase !== 'lernen' && x.phase !== 'fertig' ? savePlan(S) : null, gap = f && f.target - f.proj;
   return { key: 'pruefung-' + ui.exam, ...(f ? { label: `Prognose für Anfang ${showMonth(e.learn)}`, number: chf(f.proj), meter: f.target ? f.proj / f.target : undefined, sub: [['Im Schnitt pro Monat', chf(f.avg)], f.target > 0 && ['Ziel', chf(f.target)], f.target > 0 && [gap > 0 ? 'Es fehlen' : 'Mehr als nötig', chf(Math.abs(gap))]] }
@@ -28,7 +28,7 @@ function viewExamStart() {
 
 /* Links, was die Lernzeit kostet, rechts, was bis zum Lernbeginn zusammenkommt. Ein Lohn in der Lernzeit deckt einen Teil der Kosten und steht deshalb rechts. */
 function examTowers(e, x) {
-  const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), have = Math.max(0, x.total), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
+  const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), have = Math.max(0, Math.min(x.total, x.proj)), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
   const got = [miss > 0 && { n: 'Es fehlen', a: miss, cls: 'miss' }, more > 0 && { n: 'Kommt dazu', a: more, cls: 'own' }, wage > 0 && { n: 'Lohn', a: wage, cls: 'left' }, have > 0 && { n: 'Gespart', a: have, cls: 'have' }].filter(Boolean);
   const scale = (WIDE.matches ? 350 : 262) / Math.max(1, cost, got.reduce((n, b) => n + b.a, 0));
   return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, tower('ex-braucht', 'Das brauchst du', cost, need, scale, { exam: 'bedarf' }), tower('ex-kommt', `Bis ${showMonth(e.learn)}`, have + more + wage, got, scale, { exam: 'monate' })));
@@ -41,6 +41,16 @@ function taxCard() {
     h('span', { class: 'line side' }, h('span', {}, `${plain(t.per)} pro Monat`), h('span', {}, when)), short > 0 && h('span', { class: 'warn block-line' }, `Bis dann fehlen ${chf(short)}`), t.last && h('span', { class: 'side block-line' }, `${chf(t.last.a)} im ${MONTHS[+t.last.m.slice(5) - 1]} bezahlt`)], { tab: 'planung', year: y, part: 'uebersicht', open: 'p-tax' })));
 }
 
+/* Kurs nach der Planung: dieselbe Aussage wie im Vergleich. Eine Sparrate, die sich nicht bezahlen lässt, sagt die App deutlich und schlägt sie nie selbst vor. */
+function planCourse(e, x, end, setRate) {
+  const bad = x.short > 0, most = Math.floor(Math.max(0, x.avg) / 1000) * 1000, fit = bad ? most : Math.min(rateUp(x.need), Math.max(most, 0));
+  return [h('h3', {}, bad ? 'Noch nicht auf Kurs' : e.rate ? 'Auf Kurs' : 'Nötige Sparrate'),
+    bad ? h('p', { class: 'warn' }, `Nach deiner Planung fehlen ${end} ${chf(x.short)}.`) : h('p', {}, `Nach deiner Planung hast du ${end} ${chf(x.proj)}${x.short < 0 ? `, das sind ${chf(-x.short)} mehr als nötig` : ''}.`),
+    h('p', {}, `Im Schnitt bleiben ${chf(x.avg)} pro Monat, nötig sind ${chf(x.need)}.`),
+    x.tight && h('p', { class: 'warn' }, `Deine Sparrate von ${chf(e.rate)} ist höher als das, was übrig bleibt.`),
+    h('div', { class: 'row' }, bad && plainBtn('zum-vergleich', 'So geht es auf', () => go({ tab: 'plan' }), 'btn main'), fit > 0 && (x.tight || e.rate < (bad ? 0 : x.need) || !e.rate) && fit !== e.rate && setRate(e.rate ? 'rate-mehr' : 'rate-neu', fit))];
+}
+
 /* Teil 1: Wo stehe ich, was ist diesen Monat zu tun? */
 function examNow(e, x) {
   const learning = x.phase === 'lernen' || x.phase === 'fertig', end = `Ende ${showMonth(shiftMonth(e.learn, -1))}`, now = thisMonth();
@@ -49,6 +59,7 @@ function examNow(e, x) {
   const course = learning ? [h('h3', {}, x.phase === 'fertig' ? 'Die Lernzeit ist vorbei' : x.total >= x.soll ? 'Es reicht' : 'Es wird knapp'),
       x.phase === 'lernen' && (x.total >= x.soll ? h('p', {}, `Für Ende ${showMonth(now)} sind noch ${chf(x.soll)} vorgesehen.`) : h('p', { class: 'warn' }, `Für Ende ${showMonth(now)} sind noch ${chf(x.soll)} vorgesehen, dir fehlen ${chf(x.soll - x.total)}.`)),
       h('p', { class: 'side' }, 'Überweist du Geld vom Sparkonto zurück, gib der Buchung die Kategorie «Sparen für die Anwaltsprüfung». Dann stimmt der Stand.')]
+    : x.avg !== null && (x.total < x.target || x.short > 0) ? planCourse(e, x, end, setRate)
     : x.total >= x.target ? [h('h3', {}, 'Ziel erreicht'), h('p', {}, `Du hast ${chf(x.total - x.target)} mehr als nötig.`)]
     : !e.rate ? [h('h3', {}, 'Nötige Sparrate'), x.need === null ? h('p', { class: 'warn' }, 'Bis zum Lernbeginn bleibt kein Monat mehr zum Sparen. Verschiebe die Termine oder senke den Bedarf.') : [h('p', {}, `Mit ${chf(x.need)} pro Monat hast du ${end} genug.`), h('div', { class: 'row' }, setRate('rate-neu', x.need))]]
     : x.short <= 0 ? [h('h3', {}, 'Auf Kurs'), h('p', {}, `Mit ${chf(e.rate)} pro Monat hast du ${end} ${chf(x.proj)}${x.short < 0 ? `, das sind ${chf(-x.short)} mehr als nötig` : ''}.`)]
@@ -84,7 +95,7 @@ function examForecast(e, x) {
   const f = savePlan(S), first = [thisMonth(), e.from, S.begin || ''].sort().at(-1).slice(0, 4);
   if (!f) return h('section', {}, h('h2', {}, 'Zuerst der Lohn'), h('p', {}, `Für die Prognose braucht es Lohn und Ausgaben in der Planung ${first}.`), h('div', { class: 'row' }, plainBtn('prog-plan', `Zur Planung ${first}`, () => go({ tab: 'planung', year: first }), 'btn main')));
   const max = Math.max(1, ...f.rows.map(r => r.free)), years = [...new Set(f.rows.map(r => r.m.slice(0, 4)))], low = e.rate > 0 && f.rows.some(r => r.free > 0 && r.free < e.rate);
-  return [h('section', { 'data-k': 'prog' }, h('p', {}, `So viel kommt zusammen, wenn du alles zurücklegst, was übrig bleibt.${e.rate ? ` Mit deiner Sparrate von ${chf(e.rate)} sind es ${chf(x.proj)}.` : ''}`),
+  return [h('section', { 'data-k': 'prog' }, h('p', {}, `So viel kommt zusammen, wenn du alles zurücklegst, was übrig bleibt.${e.rate ? ` ${x.tight ? `Deine Sparrate von ${chf(e.rate)} ist höher als das.` : `Mit deiner Sparrate von ${chf(e.rate)} allein sind es ${chf(x.byRate)}.`}` : ''}`),
       f.open.map(([y, n]) => h('div', { 'data-k': 'prog-offen-' + y }, h('p', { class: 'warn' }, `${many(n, 'Posten', 'Posten')} in der Planung ${y} ${n === 1 ? 'hat' : 'haben'} noch keinen Betrag. Die Prognose ist deshalb eher zu hoch.`), plainBtn('prog-posten-' + y, 'Beträge eintragen', () => go({ tab: 'planung', year: y, part: 'posten' }), 'link')))),
     years.map(y => { const rows = f.rows.filter(r => r.m.startsWith(y)), guess = rows[0].guess;
       return h('section', { 'data-k': 'prog-' + y }, h('h2', {}, `Übrig pro Monat ${y}`), guess && h('p', { class: 'side' }, `Noch keine Planung ${y}, gerechnet mit den Posten von ${guess}.`), plainBtn('prog-planung-' + y, `Planung ${y} ${guess ? 'anpassen' : 'öffnen'}`, () => go({ tab: 'planung', year: y, part: 'posten' }), 'link'),

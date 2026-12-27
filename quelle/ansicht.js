@@ -43,7 +43,7 @@ function morph(a, b) {
 
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['plan', 'Plan'], ['monat', 'Verlauf'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vm: '', vy: '', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
+let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -76,7 +76,7 @@ function stay(k, fn) {
 }
 function go(o) {
   const back = ui.menu;
-  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], vm: '', opening: true }, o);
+  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
   render(); if (!staying) { window.scrollTo(0, 0); $k('page').scrollTop = 0; }
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
@@ -367,7 +367,7 @@ function monthParts() {
   return { x, fromTax,
     open: x.open > 0 && h('section', { class: 'list', 'data-k': 'offen' }, goCard('offen', 0, [h('span', { class: 'name' }, 'Buchungen zuordnen'), h('br'), h('span', { class: 'side' }, x.open === 1 ? '1 Buchung hat noch keine Kategorie' : `${x.open} Buchungen haben noch keine Kategorie`)], { tab: 'buchungen', cat: OPEN, q: '', span: 'monat' })),
     budget: h('section', { 'data-k': 'budget' }, h('h2', {}, 'Budget'),
-      total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(all)), bar(all / total, all > total, 'Anteil des Budgets'), budgetLine(all, total, 'Budget')))),
+      !pb && total > 0 && h('div', { class: 'card pad in', style: 'margin-bottom:10px', 'data-k': 'total' }, h('div', { class: 'head', style: 'padding:0;min-height:0' }, h('span', { class: 'grow' }, line('Alle Ausgaben', chf(all)), bar(all / total, all > total, 'Anteil des Budgets'), budgetLine(all, total, 'Budget')))),
       Math.abs(x.shift) >= 100 && h('p', { class: 'side', 'data-k': 'verschoben' }, x.shift > 0 ? `${chf(x.shift)} davon hast du in einem anderen Monat bezahlt (Reise).` : `${chf(-x.shift)} aus diesem Monat zählen hier nicht (Reise).`),
       tax && tax.a > 0 && +ui.month.slice(5) >= tax.m && h('p', {}, `Diesen Monat für Steuern zurücklegen: ${chf(tax.a)}`),
       fromTax > 0 && h('p', { 'data-k': 'aus-steuern' }, `Aus der Steuerrückstellung bezahlt: ${chf(fromTax)}`),
@@ -423,19 +423,6 @@ function txCard(t, i, date, a = t.a) {
           const saved = save(); ui.ask = null; ui.shut = ui.open; ui.open = ''; if (saved) ok('list', `Regel gespeichert: «${r}» gehört zu «${c.n}»`);
         }, true), plainBtn('nur', 'Nur diese Buchung', () => settle({ ask: null, open: '', shut: ui.open }))))];
   });
-}
-
-/* ---------- Verlauf: Monate im Vergleich ---------- */
-function viewHistory() {
-  const ms = [...new Set(S.tx.map(t => t.d.slice(0, 7)))].sort(), rows = [];
-  for (let m = ms[0]; m <= ms.at(-1); m = shiftMonth(m, 1)) rows.push({ m, ...sums(S, m, null) });
-  const show = rows.slice(-ui.hist).reverse(), max = Math.max(1, ...show.flatMap(r => [r.inn, r.out])), avg = f => Math.round(show.reduce((n, r) => n + f(r), 0) / show.length);
-  return { key: 'verlauf-' + ui.hist, label: 'Im Schnitt pro Monat übrig', number: chf(avg(r => r.rest)), sub: [['Einnahmen', chf(avg(r => r.inn))], ['Ausgaben', chf(avg(r => r.out))], show.some(r => r.inv) && ['Zurückgelegt', chf(avg(r => r.inv))]],
-    top: [segments('scope', ui.scope, SCOPES(), v => go({ scope: v })), segments('hist', ui.hist, [['6', '6 Monate'], ['12', '12 Monate'], ['24', '24 Monate']], v => go({ hist: v }))],
-    body: [h('section', {}, h('div', { class: 'card pad in' }, h('div', { class: 'legend' }, h('span', { class: 'inn' }, 'Einnahmen'), h('span', {}, 'Ausgaben')),
-      h('div', { class: 'chart' + (show.length > 12 ? ' tight' : '') }, [...show].reverse().map((r, i) => h('button', { type: 'button', 'data-k': 's-' + r.m, title: showMonth(r.m), 'aria-label': `${showMonth(r.m)}: Einnahmen ${chf(r.inn)}, Ausgaben ${chf(r.out)}`, onclick: () => go({ tab: 'monat', scope: 'monat', month: r.m }) },
-        h('span', { class: 'cols' }, h('i', { class: 'inn', style: `--v:${(r.inn / max).toFixed(4)}` }), h('i', { class: r.out > r.inn ? 'over' : '', style: `--v:${(r.out / max).toFixed(4)}` })), h('span', { class: 'side' }, show.length > 12 && i % 3 ? '\u00a0' : MONTHS[+r.m.slice(5) - 1].slice(0, 3))))))),
-      h('section', { class: 'list' }, show.map((r, i) => goCard('v-' + r.m, i, [line(showMonth(r.m), chf(r.rest)), h('span', { class: 'side' }, `Einnahmen ${chf(r.inn)}, Ausgaben ${chf(r.out)}${r.inv ? `, zurückgelegt ${chf(r.inv)}` : ''}`), r.out > r.inn && [h('br'), h('span', { class: 'warn' }, `${chf(r.out - r.inn)} mehr ausgegeben als eingenommen`)]], { tab: 'monat', scope: 'monat', month: r.m })))] };
 }
 
 /* ---------- Planung ---------- */

@@ -55,7 +55,11 @@ function flatten(s) {
   for (const [k, on] of Object.entries(s.home)) put('h:' + k, on);
   if (s.ref) put('z:ref', s.ref);
   if (s.begin) put('z:begin', s.begin);
-  for (const [y, p] of Object.entries(s.plans)) { put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); put(`p:${y}:tax`, p.tax); for (const i of p.items) put(`p:${y}:item:${i.id}`, i); }
+  /* Was dem Vorjahr folgt, berechnet jedes Gerät selbst. So überschreibt eine Änderung am Vorjahr nie eine Anpassung vom anderen Gerät. */
+  for (const [y, p] of Object.entries(s.plans)) {
+    if (!p.base?.s) put(`p:${y}:start`, p.start); put(`p:${y}:goal`, p.goal); if (!p.base?.t) put(`p:${y}:tax`, p.tax); for (const i of p.items) if (!follows(i)) put(`p:${y}:item:${i.id}`, i);
+    if (p.base) { put(`p:${y}:base`, 1); for (const id of p.gone) put(`p:${y}:gone:${id}`, 1); }
+  }
   if (s.exam) {
     const { from, learn, exam, back, flow, items, log, ...rest } = s.exam;
     put('e:zeit', { from, learn, exam, back, ...(flow ? { flow } : {}) }); for (const [k, v] of Object.entries(rest)) put('e:' + k, v);
@@ -75,8 +79,8 @@ function unflatten(m) {
     if (k[0] === 'u') { const [, id, ...tx] = k.split(':'); if (tx.length) links.push([id, tx.join(':'), v]); else s.trips.push({ ...v, tx: {} }); continue; }
     if (k[0] === 'w') { s.worth[k.slice(2)] = v; continue; }
     if (k[0] !== 'p') { list[k[0]].push(v); continue; }
-    const [, y, what] = k.split(':'), p = s.plans[y] ||= { start: 0, goal: 0, tax: noTax(), items: [] };
-    if (what === 'item') p.items.push(v); else p[what] = v;
+    const [, y, what, ...id] = k.split(':'), p = s.plans[y] ||= { start: 0, goal: 0, tax: noTax(), items: [] };
+    if (what === 'item') p.items.push(v); else if (what === 'gone') (p.gone ||= []).push(id.join(':')); else if (what === 'base') p.base = { s: !m.has(`p:${y}:start`), t: !m.has(`p:${y}:tax`) }; else p[what] = v;
   }
   for (const [id, tx, on] of links) { const t = s.trips.find(z => z.id === id); if (t) t.tx[tx] = on; }     // Zuordnungen einer gelöschten Reise fallen weg
   for (const [id, v] of tops) { const c = s.cats.find(z => z.id === id); if (c) Object.assign(c, v === true ? { top: true } : { p: v }); }

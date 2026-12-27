@@ -473,15 +473,29 @@ function setBegin(s, m) {
 const firstDue = (i, from) => { for (let m = from; m <= 12; m++) if (due({ ...i, a: 1 }, m)) return m; return 0; };
 const planSkipped = (s, y) => s.plans[y].items.filter(i => i.id !== 'pruefung' && yearSum(i) > 0 && !yearSum(i, planFrom(s, y)));
 const hasPlan = (s, y) => !!s.plans[y]?.items.some(i => i.a > 0);
-function planMonths(s, y) {
+/* Ein Jahr Monat für Monat ohne das Sparen für die Anwaltsprüfung. rate = Sparrate, die in diesem Monat vorgesehen ist */
+function planBare(s, y) {
   const p = s.plans[y], first = planFrom(s, y), kind = new Map(s.cats.map(c => [c.id, c.k])); let bal = p.start, tax = p.tax.s;
   return MONTHS.map((_, x) => {
     const sum = { ein: 0, aus: 0, anlage: 0, neutral: 0 };
-    let paid = 0; if (x + 1 < first) return { m: x + 1, off: true, ...sum, bal, tax, free: bal - tax };
-    for (const i of p.items) { sum[kind.get(i.c)] += due(i, x + 1); if (i.c === 'steuern') paid += due(i, x + 1); }
+    let paid = 0, rate = 0; if (x + 1 < first) return { m: x + 1, off: true, ...sum, rate, bal, tax, free: bal - tax };
+    for (const i of p.items) { if (i.id === 'pruefung') { rate = due(i, x + 1); continue; } sum[kind.get(i.c)] += due(i, x + 1); if (i.c === 'steuern') paid += due(i, x + 1); }
     bal += sum.ein - sum.aus - sum.anlage - sum.neutral;
     tax = Math.max(0, tax + (x + 1 >= p.tax.m ? p.tax.a : 0) - paid);   // Steuerzahlungen brauchen zuerst die Rückstellung auf
-    return { m: x + 1, ...sum, bal, tax, free: bal - tax };
+    return { m: x + 1, ...sum, rate, bal, tax, free: bal - tax };
+  });
+}
+/* Dazu das Sparen für die Anwaltsprüfung: höchstens so viel, wie frei ist und in den Monaten danach nicht gebraucht wird. Was an der Sparrate fehlt, holen spätere Monate nach.
+   So fehlt nur dann Geld (free unter null), wenn es auch ohne das Sparen nicht reicht. exam = in diesem Monat zurückgelegt, owed = noch nachzuholen. Ein Folgejahr, das den Kontostand übernimmt, zählt mit. */
+function planMonths(s, y) {
+  const follow = n => s.plans[n]?.base?.s && s.plans[prevYear(n)], rows = planBare(s, y), next = String(+y + 1);
+  let keep = 0; for (let n = next, sum = 0; follow(n); n = String(+n + 1)) { const l = planBare(s, n), zero = s.plans[n].start - s.plans[n].tax.s; keep = Math.max(keep, ...l.map(r => zero - sum - r.free)); sum += l[11].free - zero; }
+  /* Was schon vor dem Beginn auf dem Konto lag, bleibt dort */
+  const spare = [], last = rows.findLastIndex(r => r.rate), zero = s.plans[y].start - s.plans[y].tax.s; for (let x = 11, low = rows[11].free - keep; x >= 0; x--) spare[x] = low = Math.min(low, rows[x].free, x === last ? rows[x].free - zero : low);
+  let put = 0, owed = follow(y) ? planMonths(s, prevYear(y))[11].owed : 0;
+  return rows.map(({ rate, ...r }, x) => {
+    owed += rate; const exam = rate ? Math.max(0, Math.min(owed, spare[x] - put)) : 0; put += exam; owed -= exam;
+    return { ...r, anlage: r.anlage + exam, exam, owed, bal: r.bal - put, free: r.free - put };
   });
 }
 /* Kategorie, unter der die Steuerrückstellung zählt: «Steuern», sie gehört zu den Fixkosten */
@@ -782,7 +796,7 @@ function examRoom(s, now = thisMonth()) {
     const a = first.slice(0, 4) === y ? +first.slice(5) : first.slice(0, 4) < y ? 1 : 13, last = shiftMonth(e.learn, -1), b = last.slice(0, 4) === y ? +last.slice(5) : last.slice(0, 4) > y ? 12 : 0, p = s.plans[y];
     if (a > b || !p.items.some(i => i.c === 'lohn' && i.a > 0)) continue;
     const rows = planMonths(s, y); let free = rows[b - 1].free - (a > 1 ? rows[a - 2].free : p.start - p.tax.s);
-    for (const i of p.items) if (c && i.c === c.id || isInvest(s, i.c)) for (let m = a; m <= b; m++) free += due(i, m);
+    for (const i of p.items) if (c && i.c === c.id || isInvest(s, i.c)) for (let m = a; m <= b; m++) free += i.id === 'pruefung' ? rows[m - 1].exam : due(i, m);
     return { y, a, b, per: Math.floor(free / (b - a + 1)) };
   }
   return null;

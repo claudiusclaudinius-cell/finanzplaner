@@ -17,7 +17,7 @@ await k('vg-aus').click();await w();A.deepEqual(await S(()=>[ui.tab,ui.year,ui.p
 // es geht auf, Sparrate zu hoch, viele Kategorien, Umbuchungen, kein Übriges
 const fall=f=>S(f=>{const alt=JSON.stringify(S);eval('('+f+')()');save();go({tab:'plan'});const v=versus(S),r={gap:v.gap,want:v.want,need:v.need,free:v.free,met:v.met,move:v.move,sum:spendBlocks(v).reduce((n,b)=>n+b.a,0)-v.spend,t:document.querySelector('#app').innerText.replaceAll('\u00a0',' '),l:spendBlocks(v).length};S=JSON.parse(alt);return r},f.toString());
 let r=await fall(()=>{S.exam.items[0].a=100000;S.exam.rate=80000});A(r.met&&!r.gap&&r.sum===0&&/Übrig zum Anlegen/.test(r.t)&&/Es geht auf/.test(r.t),r.t);await bild('geht-auf');
-r=await fall(()=>{S.exam.items[0].a=100000;S.exam.rate=300000});A(r.met&&r.gap>0&&/Sparrate senken/.test(r.t),r.t);
+r=await fall(()=>{S.exam.items[0].a=100000;S.exam.rate=300000});A(r.met&&!r.gap&&r.want===r.need&&/Sparrate senken möglich/.test(r.t),r.t);
 r=await fall(()=>{S.exam.rate=0;S.plans[2027].items.push({id:'u',n:'3a',c:'umbuchung',a:20000,r:1,m:3,e:12})});A(r.move===20000&&/Eigene Konten/.test(r.t)&&/Sparrate festlegen/.test(r.t),r.t);
 r=await fall(()=>{for(let i=0;i<9;i++){S.cats.push({id:'x'+i,n:'Eigene Kategorie '+i,k:'aus',b:0});S.plans[2027].items.push({id:'x'+i,n:'x',c:'x'+i,a:1000+i*1000,r:1,m:3,e:12})}});A(r.l===8&&r.sum===0&&/Übriges/.test(r.t),r.t);
 r=await fall(()=>{S.plans[2027].items[2].a=900000});A(r.free<0&&r.gap>r.want&&!/Gedeckt/.test(r.t),r.t);

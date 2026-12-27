@@ -56,8 +56,9 @@ function viewCompareYear(v, all, top) {
 /* Wege, wie der Plan aufgeht, für einen Monat oder ein Jahr. gap und left gelten für diese Zeit (unit), Sparrate und Lernbeginn immer für den ganzen Plan. */
 function planWays(v, gap, left, unit, plan) {
   const e = S.exam, saving = { tab: 'pruefung', exam: 'stand' };
-  const ways = gap > 0 ? [goCard('vg-weniger', 1, twoLines('Weniger ausgeben', `${chf(gap)} ${unit}`), plan), v.met ? goCard('vg-senken', 2, twoLines('Oder Sparrate senken', `auf ${chf(v.need)}`), saving) : v.later && goCard('vg-spaeter', 2, twoLines('Oder später lernen', `etwa ab ${showMonth(v.later)}`), { tab: 'pruefung', exam: 'bedarf' })]
+  const ways = gap > 0 ? [goCard('vg-weniger', 1, twoLines('Weniger ausgeben', `${chf(gap)} ${unit}`), plan), v.later && goCard('vg-spaeter', 2, twoLines('Oder später lernen', `etwa ab ${showMonth(v.later)}`), { tab: 'pruefung', exam: 'bedarf' })]
     : [left > 0 && goCard('vg-anlegen', 1, twoLines('Übrig zum Anlegen', `${chf(left)} ${unit}`), saving)];
+  if (v.want > 0 && e.rate > v.want) ways.push(goCard('vg-senken', 3, twoLines('Sparrate senken möglich', `auf ${chf(v.want)}, heute ${chf(e.rate)}`), saving));
   if (e.rate < v.want) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate erhöhen' : 'Sparrate festlegen', `auf ${chf(v.want)}${e.rate ? `, heute ${chf(e.rate)}` : ''}`), saving));
   return ways.some(Boolean) && h('section', { 'data-k': 'wege' }, h('h2', {}, gap > 0 ? 'So geht es auf' : 'Es geht auf'), h('div', { class: 'card group' }, ways));
 }

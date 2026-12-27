@@ -35,10 +35,15 @@ function asideBlocks(v) {
 }
 const twoTowers = (v, spend, aside, plan, saving) => { const sum = l => l.reduce((n, b) => n + b.a, 0), scale = (WIDE.matches ? 330 : 270) / Math.max(1, sum(spend), sum(aside));
   return h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite', v.want + v.move, aside, scale, saving)); };
-/* Monate eines Jahres als eine Form: unten ausgeben, darüber auf die Seite, zuoberst was fehlt oder übrig bleibt */
+/* Übriges und Fehlendes eines Jahres verrechnen: Was in einem Monat übrig ist, deckt, was in anderen fehlt. Danach fehlt nur noch etwas oder es bleibt nur noch etwas übrig, zusammen so viel wie im ganzen Jahr. */
+function settled(rows) {
+  const sum = f => rows.reduce((n, r) => n + Math.max(0, f(r)), 0), miss = sum(r => r.want - r.free), left = sum(r => r.free - r.want), used = Math.min(miss, left);
+  return rows.map(r => ({ ...r, gap: miss ? Math.max(0, r.want - r.free) * (1 - used / miss) : 0, left: left ? Math.max(0, r.free - r.want) * (1 - used / left) : 0 }));
+}
+/* Monate eines Jahres als eine Form: unten ausgeben, darüber auf die Seite, zuoberst was nach dem Verrechnen fehlt oder übrig bleibt */
 function monthSteps(rows) {
-  const parts = r => { const gap = Math.max(0, r.want - r.free), left = Math.max(0, r.free - r.want), put = Math.min(r.want, Math.max(0, r.free)) + r.move; return [['left', 'Übrig', left], ['miss', 'Es fehlen', gap], ['have', 'Auf die Seite', put], ['out', 'Ausgeben', Math.max(0, r.spend + Math.min(0, r.free))]]; };
-  const list = rows.map(r => ({ m: r.m, p: parts(r) })), max = Math.max(1, ...list.map(r => r.p.reduce((n, x) => n + x[2], 0))), used = [3, 2, 1, 0].filter(i => list.some(r => r.p[i][2] >= 100));
+  const parts = r => { const paid = r.spend + r.move + r.want - r.gap, out = Math.max(0, Math.min(r.spend, paid)); return [['left', 'Übrig', r.left], ['miss', 'Es fehlen', r.gap], ['have', 'Auf die Seite', Math.max(0, paid - out)], ['out', 'Ausgeben', out]]; };
+  const list = settled(rows).map(r => ({ m: r.m, p: parts(r) })), max = Math.max(1, ...list.map(r => r.p.reduce((n, x) => n + x[2], 0))), used = [3, 2, 1, 0].filter(i => list.some(r => r.p[i][2] >= 100));
   return h('div', { class: 'card pad in' }, h('div', { class: 'keys' }, used.map(i => h('span', { class: 'key ' + list[0].p[i][0] }, list[0].p[i][1]))),
     h('div', { class: 'steps' }, list.map(r => h('div', { 'data-k': 'st-' + r.m, role: 'img', 'aria-label': `${showMonth(r.m)}: ${r.p.filter(x => x[2] >= 100).reverse().map(x => `${x[1]} ${chf(x[2])}`).join(', ')}` }, h('div', { class: 'step' }, r.p.map(([cls, , a]) => a > 0 && h('i', { class: cls, style: `height:${(a / max * 100).toFixed(3)}%` }))), h('span', {}, MON[+r.m.slice(5) - 1][1].slice(0, 3))))));
 }

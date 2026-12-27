@@ -67,11 +67,18 @@ function fitBottom() {
 }
 if (TOUCH && document.documentElement.classList.contains('app')) { fitBottom(); window.addEventListener('resize', fitBottom); }
 const tick = () => new Promise(r => setTimeout(r));
+/* Umschalter und Pfeile lassen die Seite dort, wo sie ist: Der gedrückte Knopf k bleibt an seiner Stelle, auch wenn sich darüber etwas ändert. */
+let staying = false;
+function stay(k, fn) {
+  const at = () => $k(k)?.getBoundingClientRect().top, was = at(); staying = true;
+  try { fn(); } finally { staying = false; }
+  const by = at() - was; if (by) { window.scrollBy(0, by); $k('page').scrollTop += by; }
+}
 function go(o) {
   const back = ui.menu;
   Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], vm: '', opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
-  render(); window.scrollTo(0, 0); $k('page').scrollTop = 0;
+  render(); if (!staying) { window.scrollTo(0, 0); $k('page').scrollTop = 0; }
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
 }
 const settle = o => { ui.opening = false; set(o); };                       // Änderung innerhalb der Ansicht: Listen nicht nochmals einblenden
@@ -150,7 +157,7 @@ const amountField = (k, label, r, fn, neg, hint = 0) => field(k, label, r ? mone
 const pick = (k, label, v, opts, fn) => h('label', { class: 'field', 'data-k': 'f-' + k }, h('span', {}, label), h('span', { class: 'pick' }, h('select', { 'data-k': k, onchange: e => { const x = e.target.value; commit(k, () => fn(x)); } , value: String(v) },
   opts.map(([id, n]) => h('option', { value: String(id), 'data-k': 'o' + id }, n))), icon('down')), status(k));
 const chips = (k, cur, opts, fn) => h('div', { class: 'chips', role: 'group' }, opts.map(([id, n]) => plainBtn(k + '-' + id, n, () => fn(id), 'chip', { 'aria-pressed': String(cur === id) })));
-const segments = (k, cur, opts, fn) => h('div', { class: 'seg', role: 'group', 'data-k': k, style: `--n:${opts.length};--at:${Math.max(0, opts.findIndex(o => o[0] === cur))}` }, h('i', {}), opts.map(([id, n]) => plainBtn(k + '-' + id, n, () => fn(id), '', { 'aria-pressed': String(cur === id) })));
+const segments = (k, cur, opts, fn) => h('div', { class: 'seg', role: 'group', 'data-k': k, style: `--n:${opts.length};--at:${Math.max(0, opts.findIndex(o => o[0] === cur))}` }, h('i', {}), opts.map(([id, n]) => plainBtn(k + '-' + id, n, () => stay(k + '-' + id, () => fn(id)), '', { 'aria-pressed': String(cur === id) })));
 const toggle = (k, label, on, fn) => h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-k': k, onclick: () => fn(!on) }, h('i', {}), h('span', {}, label));
 const bar = (part, over, text) => h('span', { class: 'track' + (over ? ' over' : ''), role: 'img', 'aria-label': text }, h('i', { style: `--v:${Math.max(0, Math.min(1, part || 0)).toFixed(4)}` }));
 const at = i => `--i:${Math.min(i, 9)}`;
@@ -230,7 +237,7 @@ function render() {
   const wide = WIDE.matches, title = need || (ui.tab === 'start' && !ui.pre) ? 'Finanzplaner' : name, fetchable = ['start', 'monat', 'buchungen'].includes(ui.tab) && !need && !ui.pre;
   const item = id => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), TABS.find(t => t[0] === id)[1]);
   const quick = (id, label, symbol, on, onclick, more) => h('button', { type: 'button', 'data-k': 'tab-' + id, 'aria-current': on ? 'page' : undefined, onclick, ...more }, h('i', {}, icon(symbol)), label);
-  const step = (n, label, k) => h('button', { type: 'button', class: 'round', 'aria-label': label, 'data-k': k, onclick: () => v.period[1](n) }, icon(n < 0 ? 'left' : 'right'));
+  const step = (n, label, k) => h('button', { type: 'button', class: 'round', 'aria-label': label, 'data-k': k, onclick: () => stay(k, () => v.period[1](n)) }, icon(n < 0 ? 'left' : 'right'));
   const next = h('div', { id: 'app', class: wide ? 'wide' : '' }, h('div', { class: 'band', 'aria-hidden': 'true' }),
     h('div', { class: 'page', 'data-k': 'page' }, h('header', { inert: off }, h('div', { class: 'wrap' },
       h('div', { class: 'bar' + (v.period ? ' period' : '') }, v.period ? [step(-1, 'Zurück', 'prev'), h('h1', { 'aria-label': title + ', ' + v.period[0] }, v.period[0]), step(1, 'Weiter', 'next')] : h('h1', {}, title),

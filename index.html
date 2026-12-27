@@ -270,6 +270,7 @@ option { background: var(--card); color: var(--text); }
 .detail > .line { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
 .under-card { margin: 12px 0 0; }
 .under-card + .under-card { margin-top: 2px; }
+.towers > p { grid-column: 1 / -1; margin: 0; }
 .towers > .seg { grid-column: 1 / -1; margin-bottom: 4px; }
 .towers.one { grid-template-columns: minmax(0, 1fr); }
 
@@ -1186,7 +1187,7 @@ function examView(s, now = thisMonth()) {
     const plan = left.get(r.m) || 0; bal += r.m === now ? r.paid + plan - Math.min(r.paid, Math.max(0, plan)) : plan; return { ...r, plan, bal };
   });
   const fit = Math.max(0, Math.min(v.need, v.free)), tight = e.rate > Math.max(0, v.free), suggest = fit > 0 && fit !== e.rate ? fit : null;
-  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: v.free, tight, suggest, gap: v.gap, byRate: x.proj };
+  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, span: f.rows.length, avg: v.free, tight, suggest, gap: v.gap, byRate: x.proj };
 }
 /* Ein Monat mit Planung und Buchungen, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
 function monthVersus(s, m) {
@@ -1766,13 +1767,15 @@ function viewExamStart() {
 
 /* Links, was die Lernzeit kostet, rechts, was bis zum Lernbeginn zusammenkommt. Ein Lohn in der Lernzeit deckt einen Teil der Kosten und steht deshalb rechts. */
 function examTowers(e, x) {
-  const per = x.avg !== null && x.need > 0, top = per && segments('xm', ui.xm ? 'monat' : 'alles', [['alles', 'Insgesamt'], ['monat', 'Pro Monat']], v => go({ xm: v === 'monat' })), size = WIDE.matches ? 350 : 262;
+  const per = x.avg !== null && x.need > 0 && x.mon > 0, top = per && segments('xm', ui.xm ? 'monat' : 'alles', [['alles', 'Insgesamt'], ['monat', 'Pro Monat']], v => go({ xm: v === 'monat' })), size = WIDE.matches ? 350 : 262;
   const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), have = Math.max(0, Math.min(x.total, x.proj)), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
   const got = [miss > 0 && { n: 'Es fehlen', a: miss, cls: 'miss' }, more > 0 && { n: 'Kommt dazu', a: more, cls: 'own' }, wage > 0 && { n: 'Lohn', a: wage, cls: 'left' }, have > 0 && { n: 'Gespart', a: have, cls: 'have' }].filter(Boolean);
   if (per && ui.xm) {
-    /* Was noch fehlt, auf die Monate bis zum Lernbeginn verteilt, im Verhältnis der Kosten. Dieselben Beträge wie im Vergleich pro Monat. */
-    const costs = fitBlocks(need.map(b => ({ n: b.n, a: b.a * x.need / cost })), x.need), can = asideBlocks({ want: x.need, free: x.avg, gap: x.gap, move: 0 }), scale = size / Math.max(1, x.need, can.reduce((n, b) => n + b.a, 0));
-    return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, top, tower('ex-braucht', 'Nötig pro Monat', x.need, costs, scale, { exam: 'bedarf' }), tower('ex-kommt', 'Möglich pro Monat', x.avg, can, scale, { tab: 'plan', vy: '' })));
+    /* Links ein Lernmonat mit denselben Beträgen wie im Bedarf (Wunsch: nicht auf die Sparmonate umgerechnet, ohne die Arbeit zwischen den Prüfungen). Rechts dieselben Beträge wie im Vergleich pro Monat, dort zählt alles mit. */
+    const costs = fitBlocks(e.items.filter(i => i.r).map(i => ({ n: i.n || 'Neuer Posten', a: i.a })), francs(x.mon)), can = asideBlocks({ want: x.need, free: x.avg, gap: x.gap, move: 0 }), scale = size / Math.max(1, x.mon, can.reduce((n, b) => n + b.a, 0));
+    const less = [x.total > 0 && 'das Gesparte', wage > 0 && 'dein Lohn in dieser Zeit'].filter(Boolean).join(' und ');
+    return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, top, tower('ex-braucht', 'Ein Lernmonat', x.mon, costs, scale, { exam: 'bedarf' }), tower('ex-kommt', 'Auf die Seite nötig', x.need, can, scale, { tab: 'plan', vy: '' }),
+      h('p', { class: 'side' }, `Du sparst ${months(x.span)} lang für ${months(x.n)} Lernzeit${x.once ? ` und einmalig ${chf(x.once)}` : ''}.${less ? ` Abgezogen ist ${less}.` : ''}`)));
   }
   const scale = size / Math.max(1, cost, got.reduce((n, b) => n + b.a, 0));
   return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, top, tower('ex-braucht', 'Das brauchst du', cost, need, scale, { exam: 'bedarf' }), tower('ex-kommt', `Bis ${showMonth(e.learn)}`, have + more + wage, got, scale, { exam: 'monate' })));

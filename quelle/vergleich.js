@@ -5,8 +5,7 @@ const navOf = tab => AREAS.some(a => a[0] === tab) ? 'plan' : tab;
 const groupSums = amount => catTree(c => amount(c) !== 0).map(g => ({ n: g.id === OPEN ? 'Übriges' : g.n || catName(g.id), a: g.list.reduce((n, [c]) => n + amount(c), 0) })).sort((p, q) => p.a - q.a);
 const MAX_BLOCKS = 8;
 function spendBlocks(v) {
-  const tax = c => c.id === 'steuern' ? 0 : v.by.get(c.id) || 0;
-  let list = [...groupSums(tax), { n: 'Steuern', a: v.tax }].map(b => ({ ...b, a: francs(b.a) })).filter(b => b.a > 0).sort((p, q) => p.a - q.a);
+  let list = groupSums(c => v.by.get(c.id) || 0).map(b => ({ ...b, a: francs(b.a) })).filter(b => b.a > 0).sort((p, q) => p.a - q.a);
   if (!list.length) return list;
   if (list.length > MAX_BLOCKS) { const small = list.filter(b => b.n !== 'Übriges').slice(0, list.length - MAX_BLOCKS + 1), rest = list.filter(b => !small.includes(b) && b.n !== 'Übriges'); list = [...rest, { n: 'Übriges', a: list.reduce((n, b) => n + b.a, 0) - rest.reduce((n, b) => n + b.a, 0) }].sort((p, q) => p.a - q.a); }
   list.at(-1).a += v.spend - list.reduce((n, b) => n + b.a, 0);      // Rundung auf ganze Franken
@@ -59,7 +58,7 @@ function viewCompareMonth(m, months) {
   const list = rows.map(n => ({ n, a: real.get(n) || 0, p: plan.get(n) || 0 })).filter(r => r.a || r.p).sort((p, q) => (q.a - q.p) - (p.a - p.p));
   return { key: 'vergleich-' + m, period: [showMonth(m), n => { const to = months[at0 + n]; if (to) go({ vm: to }); }], ...(short > 0 ? { label: whole ? 'Zu wenig zurückgelegt' : 'Noch zurückzulegen', number: chf(short) } : over > 0 ? { label: 'Zu viel ausgegeben', number: chf(over) } : { number: 'Im Plan', word: true }), sub: `Einnahmen ${chf(x.inn)}`, body: [
     h('section', {}, h('div', { class: 'both' }, side('vm-aus', 'Ausgegeben', x.spent, x.planned, over, 'zu viel'), side('vm-seite', 'Auf die Seite', x.aside, x.want, short, whole ? 'zu wenig' : 'offen')),
-      !whole && h('p', { class: 'side', style: 'margin:14px 0 0' }, 'Der Monat ist noch nicht ganz importiert.'), x.reserve > 0 && h('p', { class: 'side', style: 'margin:14px 0 0' }, `Dazu für Steuern reservieren: ${chf(x.reserve)}`)),
+      !whole && h('p', { class: 'side', style: 'margin:14px 0 0' }, 'Der Monat ist noch nicht ganz importiert.'), x.reserve > 0 && h('p', { class: 'side', style: 'margin:14px 0 0' }, `In den Fixkosten sind ${chf(x.reserve)} für Steuern reserviert.`)),
     list.length > 0 && h('section', { 'data-k': 'vm-wo' }, h('h2', {}, 'Wo es herkommt'), h('div', { class: 'card pad in rows' }, list.map(r => h('div', { 'data-k': 'vr-' + r.n }, line(r.n, [plain(r.a), h('span', { class: 'side' }, ` von ${plain(r.p)}`)]), bar(r.p ? r.a / r.p : r.a > 0 ? 1 : 0, r.a > r.p, 'Anteil des Plans'))))),
     h('div', { class: 'row', style: 'margin-top:24px' }, plainBtn('vm-zurueck', 'Zum ganzen Plan', () => go({ vm: '' })))] };
 }

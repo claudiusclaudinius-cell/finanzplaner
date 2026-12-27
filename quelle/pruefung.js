@@ -71,7 +71,7 @@ function examForecast(e, x) {
     years.map(y => { const rows = f.rows.filter(r => r.m.startsWith(y)), guess = rows[0].guess;
       return h('section', { 'data-k': 'prog-' + y }, h('h2', {}, `Übrig pro Monat ${y}`), guess && h('p', { class: 'side' }, `Noch keine Planung ${y}, gerechnet mit den Posten von ${guess}.`), plainBtn('prog-planung-' + y, `Planung ${y} ${guess ? 'anpassen' : 'öffnen'}`, () => go({ tab: 'planung', year: y, part: 'posten' }), 'link'),
         h('div', { class: 'card group' }, rows.map((r, i) => fold('pr-' + r.m, i, [line(MONTHS[+r.m.slice(5) - 1], h('span', { class: r.free < 0 ? 'warn' : '' }, chf(r.free))), bar(r.free / max, r.free < e.rate, 'Übrig')], () => [
-          pairs([['Einnahmen', exact(r.inn)], ['Ausgaben', exact(-r.out)], r.move > 0 && ['Umbuchungen', exact(-r.move)], r.tax !== 0 && [r.tax > 0 ? 'Für Steuern' : 'Aus der Steuerrückstellung', exact(-r.tax)], ['Übrig', exact(r.free), 'sum']]),
+          pairs([['Einnahmen', exact(r.inn)], ['Ausgaben', exact(-r.out - r.tax)], r.move > 0 && ['Umbuchungen', exact(-r.move)], ['Übrig', exact(r.free), 'sum']]),
           r.rare.length > 0 && h('p', { class: 'side' }, `Nicht jeden Monat: ${r.rare.map(i => `${i.n || 'Neuer Posten'} ${chf(i.a)}`).join(', ')}`)])))); }),
     h('section', { 'data-k': 'prog-info' }, h('p', { class: 'side' }, `${low ? 'Gelbe Balken: weniger als deine Sparrate. ' : ''}Steuerrückstellung abgezogen, Kontostand nicht eingerechnet.`))];
 }

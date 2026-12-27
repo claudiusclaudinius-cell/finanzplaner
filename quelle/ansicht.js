@@ -438,7 +438,7 @@ function viewPlan() {
   if (!p) return viewPlanStart(y, period);
   const cat = id => S.cats.find(c => c.id === id), rows = planMonths(S, y), tot = k => rows.reduce((n, r) => n + r[k], 0), inn = tot('ein'), out = tot('aus'), inv = tot('anlage'), T = p.tax, taxes = T.a > 0 || T.s > 0, rest = inn - out - (rows[11].tax - T.s);
   const part = { uebersicht: planOverview, posten: planItems, vergleich: planCompare }[ui.part];
-  return { key: 'plan-' + y + ui.part, period, label: (some ? `Übrig ${restOf(from)}` : 'Übrig im Jahr') + (taxes ? ', nach Steuerrückstellung' : ''), number: chf(rest - inv), sub: [['Einnahmen', chf(inn)], ['Ausgaben', chf(out)], inv > 0 && ['Zurücklegen', chf(inv)], taxes && ['Steuern', chf(rows[11].tax)]],
+  return { key: 'plan-' + y + ui.part, period, label: (some ? `Übrig ${restOf(from)}` : 'Übrig im Jahr') + (taxes ? ', nach Steuerrückstellung' : ''), number: chf(rest - inv), sub: [['Einnahmen', chf(inn)], ['Ausgaben', chf(inn - rest)], inv > 0 && ['Zurücklegen', chf(inv)]],
     top: segments('part', ui.part, [['uebersicht', 'Übersicht'], ['posten', 'Posten'], ['vergleich', 'Bisher']], v => go({ part: v })), body: part({ y, p, from, rows, T, taxes, rest, inv, cat }) };
 }
 const upper = t => t[0].toUpperCase() + t.slice(1);
@@ -528,9 +528,10 @@ function planSpendCards(y, from, T) {
   const x = planSpend(S, y), per = a => chf(Math.round(a / x.months)), sum = l => l.reduce((n, [c]) => n + x.sum(c), 0), toItems = id => { go({ part: 'posten', open: id ? 'i-' + id : '' }); $k(id ? 'h-i-' + id : 'g-aus')?.scrollIntoView({ block: 'center' }); };
   const groups = catTree(c => x.sum(c) > 0).map(g => ({ ...g, a: sum(g.list) })).sort((p, q) => q.a - p.a), max = Math.max(1, ...groups.map(g => g.a));
   const head = (n, a) => [line(n, per(a)), bar(a / max, false, 'Anteil im Vergleich zur grössten Kategorie'), h('span', { class: 'side' }, `${Math.round(a / x.out * 100) || 'unter 1'} %, insgesamt ${chf(a)}`)];
-  const detail = c => [pairs(x.items(c).map(({ i, a }) => [[i.n || c.n, h('br'), h('span', { class: 'side' }, rhythmText(i, from))], i.r === 1 || i.r === 12 ? chf(i.a) : [chf(i.a), h('br'), h('span', { class: 'side' }, `insgesamt ${chf(a)}`)]])), plainBtn('ps-edit-' + c.id, 'Posten bearbeiten', () => toItems(x.items(c)[0].i.id), 'link')];
+  const detail = c => { const own = x.items(c).find(z => z.i); return [pairs(x.items(c).map(({ i, a, set }) => set ? [[a > 0 ? 'Rückstellung' : 'Aus früherer Rückstellung', h('br'), h('span', { class: 'side' }, a > 0 ? 'bleibt Ende Jahr reserviert' : 'schon zurückgelegt')], chf(a)] : [[i.n || c.n, h('br'), h('span', { class: 'side' }, rhythmText(i, from))], i.r === 1 || i.r === 12 ? chf(i.a) : [chf(i.a), h('br'), h('span', { class: 'side' }, `insgesamt ${chf(a)}`)]])), own && plainBtn('ps-edit-' + c.id, 'Posten bearbeiten', () => toItems(own.i.id), 'link'),
+    x.items(c).some(z => z.set) && plainBtn('ps-tax', 'Rückstellung bearbeiten', () => { settle({ open: 'p-tax', shut: ui.open, sub: '' }); $k('h-p-tax')?.scrollIntoView({ block: 'center' }); }, 'link')]; };
   return h('section', { 'data-k': 'geplant' }, h('h2', {}, 'Geplante Ausgaben'), !groups.length ? h('p', {}, 'Noch keine Beträge eingetragen.') : [
-      h('div', { class: 'card pad in' }, pairs([['Im Schnitt pro Monat', per(x.out), 'sum'], [from > 1 ? upper(restOf(from)) : 'Im Jahr', chf(x.out)], T.a > 0 && ['Dazu für Steuern pro Monat', chf(T.a)]])),
+      h('div', { class: 'card pad in' }, pairs([['Im Schnitt pro Monat', per(x.out), 'sum'], [from > 1 ? upper(restOf(from)) : 'Im Jahr', chf(x.out)]])),
       h('div', { class: 'list', style: 'margin-top:10px' }, groups.map((g, i) => fold('ps-' + g.id, i + 1, head(g.id === OPEN ? 'Übriges' : g.n || catName(g.id), g.a), () => !g.sub ? detail(g.list[0][0])
         : h('div', { class: 'card group' }, [...g.list].sort((p, q) => x.sum(q[0]) - x.sum(p[0])).map(([c, n]) => fold('pk-' + c.id, 0, head(n, x.sum(c)), () => detail(c), true))))))],
     x.open.length > 0 && h('p', { class: 'side', style: 'margin-top:14px' }, `${many(x.open.length, 'Posten', 'Posten')} noch ohne Betrag. `, plainBtn('ps-offen', 'Ergänzen', () => toItems(x.open[0].id), 'link')));

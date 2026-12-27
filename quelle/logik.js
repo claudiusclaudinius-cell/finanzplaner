@@ -816,14 +816,14 @@ function savePlan(s, now = thisMonth()) {
   return { rows, avg: Math.floor(sum / rows.length), total: x.total, proj: x.total + sum - Math.min(paid, Math.max(0, rows[0].free)), target: x.target, open: used.map(y => [y, planSpend(s, y).open.filter(i => !follows(i)).length]).filter(o => o[1]), guess: rows.find(r => r.guess) };
 }
 /* Plan und Sparplan nebeneinander, im Schnitt pro Monat bis zum Lernbeginn und in ganzen Franken.
-   spend = Ausgaben samt Steuerrückstellung, move = Umbuchungen auf eigene Konten, free = was davon übrig bleibt, want = was der Sparplan braucht (die höhere von eigener und nötiger Sparrate), gap = was fehlt.
+   spend = Ausgaben samt Steuerrückstellung, move = Umbuchungen auf eigene Konten, free = was davon übrig bleibt, want = was das Ziel pro Monat braucht, damit jede Änderung am Bedarf durchschlägt; die eigene Sparrate zählt hier nicht, gap = was fehlt.
    met = das Übrige reicht für den Zielbetrag. later = Lernbeginn, bei dem es mit dem Übrigen reichen würde. */
 const francs = a => Math.round(a / 100) * 100;
 function versus(s, now = thisMonth()) {
   const f = savePlan(s, now); if (!f) return null;
   const e = s.exam, n = f.rows.length, avg = g => f.rows.reduce((z, r) => z + g(r), 0) / n, by = new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, avg(r => r.by.get(c.id))]));
   const free = francs(f.avg), t = taxCat(s), inn = francs(avg(r => r.inn)), move = francs(avg(r => r.move)), miss = f.target - f.proj, met = miss <= 0, x = examStatus(s, now);
-  const need = f.total >= f.target ? 0 : met ? Math.min(x.need ?? Infinity, Math.max(0, free)) : x.need > free ? x.need : free + Math.ceil(miss / n / 1000) * 1000, want = Math.max(e.rate, need), k = !met && f.avg > 0 ? Math.ceil(miss / f.avg) : 0;
+  const need = f.total >= f.target ? 0 : met ? Math.min(x.need ?? Infinity, Math.max(0, free)) : x.need > free ? x.need : free + Math.ceil(miss / n / 1000) * 1000, want = need, k = !met && f.avg > 0 ? Math.ceil(miss / f.avg) : 0;
   if (t) by.set(t.id, by.get(t.id) + avg(r => r.tax));      // Die Rückstellung gehört zu den Steuern und damit zu den Fixkosten
   return { first: f.rows[0].m, last: f.rows.at(-1).m, inn, move, free, spend: inn - move - free, by, target: f.target, met, need, want, gap: Math.max(0, want - free), later: k && k <= 36 ? shiftMonth(e.learn, k) : '', open: f.open };
 }

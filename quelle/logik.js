@@ -853,7 +853,7 @@ function examView(s, now = thisMonth()) {
     const plan = left.get(r.m) || 0; bal += r.m === now ? r.paid + plan - Math.min(r.paid, Math.max(0, plan)) : plan; return { ...r, plan, bal };
   });
   const fit = Math.max(0, Math.min(v.need, v.free)), tight = e.rate > Math.max(0, v.free), suggest = fit > 0 && fit !== e.rate ? fit : null;
-  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: v.free, tight, suggest, gap: v.gap, byRate: x.proj };
+  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, span: f.rows.length, avg: v.free, tight, suggest, gap: v.gap, byRate: x.proj };
 }
 /* Ein Monat mit Planung und Buchungen, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
 function monthVersus(s, m) {

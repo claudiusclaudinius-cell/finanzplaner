@@ -763,12 +763,31 @@ function savePlan(s, now = thisMonth()) {
     const y = m.slice(0, 4), n = +m.slice(5);
     if (!from.has(y) && !(plans[y] && wage(plans[y]))) extend(y);
     const p = plans[y], all = planMonths(z, y), r = all[n - 1], tax = r.tax - (n > 1 ? all[n - 2].tax : p.tax.s);
-    rows.push({ m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, guess: from.get(y), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
+    rows.push({ m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, guess: from.get(y), by: new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, p.items.reduce((z, i) => i.c === c.id ? z + due(i, n) : z, 0)])), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
   }
   if (!rows.length) return null;
   /* Was diesen Monat schon überwiesen ist, steckt im bisher Gesparten */
   const x = examStatus(s, now), sum = rows.reduce((n, r) => n + r.free, 0), paid = rows[0].m === now ? x.paid : 0, used = [...new Set(rows.map(r => r.guess || r.m.slice(0, 4)))];
   return { rows, avg: Math.floor(sum / rows.length), total: x.total, proj: x.total + sum - Math.min(paid, Math.max(0, rows[0].free)), target: x.target, open: used.map(y => [y, planSpend(s, y).open.filter(i => !follows(i)).length]).filter(o => o[1]), guess: rows.find(r => r.guess) };
+}
+/* Plan und Sparplan nebeneinander, im Schnitt pro Monat bis zum Lernbeginn und in ganzen Franken.
+   spend = Ausgaben samt Steuerrückstellung, move = Umbuchungen auf eigene Konten, free = was davon übrig bleibt, want = was der Sparplan braucht (die höhere von eigener und nötiger Sparrate), gap = was fehlt.
+   met = das Übrige reicht für den Zielbetrag. later = Lernbeginn, bei dem es mit dem Übrigen reichen würde. */
+const francs = a => Math.round(a / 100) * 100;
+function versus(s, now = thisMonth()) {
+  const f = savePlan(s, now); if (!f) return null;
+  const e = s.exam, n = f.rows.length, avg = g => f.rows.reduce((z, r) => z + g(r), 0) / n, by = new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, avg(r => r.by.get(c.id))]));
+  const free = francs(f.avg), inn = francs(avg(r => r.inn)), move = francs(avg(r => r.move)), miss = f.target - f.proj, met = miss <= 0, x = examStatus(s, now);
+  const need = f.total >= f.target ? 0 : met ? Math.min(x.need ?? Infinity, Math.max(0, free)) : x.need > free ? x.need : free + Math.ceil(miss / n / 1000) * 1000, want = Math.max(e.rate, need), k = !met && f.avg > 0 ? Math.ceil(miss / f.avg) : 0;
+  return { first: f.rows[0].m, last: f.rows.at(-1).m, inn, move, free, spend: inn - move - free, by, tax: avg(r => r.tax) + (by.get('steuern') || 0), target: f.target, met, need, want, gap: Math.max(0, want - free), later: k && k <= 36 ? shiftMonth(e.learn, k) : '', open: f.open };
+}
+/* Geplante Monate, für die es schon Buchungen gibt */
+const plannedMonths = s => [...new Set(s.tx.map(t => t.d.slice(0, 7)))].filter(m => m <= thisMonth() && planBudget(s, m)).sort();
+/* Ein solcher Monat, geplant und wirklich. Die Steuerrückstellung bleibt auf dem Konto und hat keine Buchung, sie steht deshalb für sich. */
+function monthVersus(s, m) {
+  const x = sums(s, m), pb = planBudget(s, m), e = s.exam, p = s.plans[m.slice(0, 4)], n = +m.slice(5), of = f => s.cats.filter(f).map(c => c.id), aus = of(c => c.k === 'aus'), inv = of(c => isInvest(s, c.id)), sum = (l, g) => l.reduce((z, id) => z + g(id), 0);
+  const plan = id => pb.get(id) || 0, real = id => -(x.by.get(id) || 0), rate = !e ? 0 : m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0;
+  return { inn: x.inn, spent: sum(aus, real), planned: sum(aus, plan), aside: sum(inv, real) + (e ? examPaid(s).get(m)?.a || 0 : 0), want: sum(inv, plan) + rate, reserve: n >= p.tax.m ? p.tax.a : 0, plan: c => plan(c.id), real: c => real(c.id) };
 }
 /* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;

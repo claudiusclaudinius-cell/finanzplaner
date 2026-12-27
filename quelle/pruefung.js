@@ -49,8 +49,8 @@ function examNow(e, x) {
         amountField('ex-have', `Schon gespart am 1. ${showMonth(e.from)}`, e.have, n => { e.have = n; })), h('p', { class: 'side' }, 'Einzahlungen vor dem Sparstart zählt die App nicht aus den Buchungen. Rechne sie hier dazu.'),
         early > 0 && h('div', { class: 'row' }, plainBtn('ex-early', `${chf(early)} von vorher dazurechnen`, () => commit('ex-have', () => { e.have = early; }), 'link')),
         toggle('ex-own', 'Liegt auf einem eigenen Sparkonto', e.own, v => commit('ex-own', () => { e.own = v; })), h('p', { class: 'side' }, 'Nur dann erscheint das Ersparte unter «Vermögen» zusätzlich zum Bankkonto.'), h('div', {}, status('ex-own'))]))),
-    !learning && h('section', { 'data-k': 'platz' }, h('h2', {}, 'Passt das in dein Budget?'),
-      f ? [h('div', { class: 'list', style: 'margin-bottom:14px' }, forecastCard(e, f)), e.rate > f.avg && h('p', { class: 'warn' }, `Für deine Sparrate fehlen im Schnitt ${chf(e.rate - f.avg)} pro Monat.`),
+    !learning && h('section', { 'data-k': 'platz' }, h('h2', {}, 'Neben deinen Ausgaben'),
+      f ? [h('div', { class: 'list', style: 'margin-bottom:14px' }, goCard('zu-vergleich', 3, [line('Es bleiben im Schnitt', chf(f.avg)), e.rate > f.avg ? h('span', { class: 'warn' }, `${chf(e.rate - f.avg)} weniger als deine Sparrate`) : h('span', { class: 'side' }, 'pro Monat, zum Vergleich')], { tab: 'plan' })),
         e.rate > 0 && (linked.length && linked.length === years.length ? h('p', { class: 'side' }, `Die Sparrate steht in deiner Planung ${linked.join(' und ')} und folgt jeder Änderung hier.`)
           : h('div', { class: 'row' }, action('in-plan', `In die Planung ${years.join(' und ')} übernehmen`, async step => { await step(1); linkPlan(S, true); return save() ? 'Übernommen' : null; })))]
       : h('div', { class: 'list' }, goCard('ex-planung', 3, [h('span', { class: 'name' }, `Lohn und Kosten ${ry} planen`), h('br'), h('span', { class: 'side' }, 'Danach siehst du hier, ob die Sparrate aufgeht')], { tab: 'planung', year: ry }))),

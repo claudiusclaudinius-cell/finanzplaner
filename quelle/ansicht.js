@@ -14,7 +14,7 @@ function h(tag, props, ...kids) {
 }
 const ICONS = {
   menu: 'M4 7h16M4 12h16M4 17h16', close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', check: 'M5 12.5l4.5 4.5L19 7.5',
-  start: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', pruefung: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z', monat: 'M4 17l5-5 4 3 7-8', planung: 'M4 19h16M7 19v-6M12 19V6M17 19v-9', buchungen: 'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01',
+  start: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', plan: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z', monat: 'M4 17l5-5 4 3 7-8', buchungen: 'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01',
   reisen: 'M4 8h16v11H4zM9 8V5h6v3M8.5 8v11M15.5 8v11', vermoegen: 'M4 7h14v12H4zM4 7l10-3v3M14 13h6M20 11v4', einstellungen: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4', mehr: 'M4.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M11.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0', sort: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3',
 };
 function icon(name) {
@@ -42,8 +42,8 @@ function morph(a, b) {
 }
 
 /* ---------- Zustand der Ansicht ---------- */
-const TABS = [['start', 'Start'], ['monat', 'Verlauf'], ['pruefung', 'Sparplan'], ['planung', 'Planung'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
+const TABS = [['start', 'Start'], ['plan', 'Plan'], ['monat', 'Verlauf'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
+let ui = { tab: 'start', month: thisMonth(), week: '', scope: 'monat', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vm: '', span: 'monat', hist: '12', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -54,7 +54,7 @@ const WIDE = matchMedia('(min-width: 1000px)');
 WIDE.addEventListener('change', () => render());
 /* Im Kopfbereich ist wenig Platz: gleicher Knopf, kurzes Wort */
 function shortImport() { const b = importButton()[0]; b.className = 'btn last'; b.setAttribute('aria-label', 'Import: Kontoauszug importieren'); b.querySelector('b').textContent = 'Import'; return b; }
-const QUICK = ['start', 'monat', 'pruefung', 'buchungen'];
+const QUICK = ['start', 'plan', 'monat', 'buchungen'];
 const TOUCH = matchMedia('(any-pointer: coarse)').matches;
 /* Vom Home-Bildschirm geöffnet */
 if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) document.documentElement.classList.add('app');
@@ -69,7 +69,7 @@ if (TOUCH && document.documentElement.classList.contains('app')) { fitBottom(); 
 const tick = () => new Promise(r => setTimeout(r));
 function go(o) {
   const back = ui.menu;
-  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], opening: true }, o);
+  Object.assign(ui, { open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', busy: null, done: null, err: null, sure: '', note: '', ask: null, pre: null, limit: 100, empty: false, newTrip: false, mix: null, skip: [], vm: '', opening: true }, o);
   clearTimeout(openTimer); openTimer = setTimeout(() => set({ opening: false }), 1800);
   render(); window.scrollTo(0, 0); $k('page').scrollTop = 0;
   if (back || o.tab) document.querySelector('main').focus({ preventScroll: true });
@@ -224,11 +224,11 @@ function refCard(k, i, gaps) {
 
 /* ---------- Seite ---------- */
 function render() {
-  const need = !S.tx.length && !ui.pre && !['einstellungen', 'planung', 'vermoegen', 'pruefung'].includes(ui.tab) && !(ui.tab === 'start' && S.exam);
-  const v = ui.pre ? viewPreview() : need ? viewStart() : { start: viewHome, monat: viewReview, pruefung: viewExam, planung: viewPlan, buchungen: viewTx, reisen: viewTrips, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
-  const off = ui.menu, name = ui.pre ? 'Import prüfen' : TABS.find(t => t[0] === ui.tab)[1];
+  const need = !S.tx.length && !ui.pre && !['einstellungen', 'planung', 'vermoegen', 'pruefung', 'plan'].includes(ui.tab) && !(ui.tab === 'start' && S.exam);
+  const v = ui.pre ? viewPreview() : need ? viewStart() : { start: viewHome, monat: viewReview, plan: viewCompare, pruefung: viewExam, planung: viewPlan, buchungen: viewTx, reisen: viewTrips, vermoegen: viewWorth, einstellungen: viewSettings }[ui.tab]();
+  const off = ui.menu, tab = navOf(ui.tab), name = ui.pre ? 'Import prüfen' : TABS.find(t => t[0] === tab)[1];
   const wide = WIDE.matches, title = need || (ui.tab === 'start' && !ui.pre) ? 'Finanzplaner' : name, fetchable = ['start', 'monat', 'buchungen'].includes(ui.tab) && !need && !ui.pre;
-  const item = id => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': ui.tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), TABS.find(t => t[0] === id)[1]);
+  const item = id => h('button', { type: 'button', class: 'item', 'data-k': 'nav-' + id, 'aria-current': tab === id && !ui.pre ? 'page' : undefined, onclick: () => go({ tab: id, cat: '', q: '' }) }, icon(id), TABS.find(t => t[0] === id)[1]);
   const quick = (id, label, symbol, on, onclick, more) => h('button', { type: 'button', 'data-k': 'tab-' + id, 'aria-current': on ? 'page' : undefined, onclick, ...more }, h('i', {}, icon(symbol)), label);
   const step = (n, label, k) => h('button', { type: 'button', class: 'round', 'aria-label': label, 'data-k': k, onclick: () => v.period[1](n) }, icon(n < 0 ? 'left' : 'right'));
   const next = h('div', { id: 'app', class: wide ? 'wide' : '' }, h('div', { class: 'band', 'aria-hidden': 'true' }),
@@ -243,10 +243,10 @@ function render() {
       doubleCard(),
       !ui.pre && ui.later && !demo && h('div', { class: 'card pad', 'data-k': 'spaeter', style: 'margin-bottom:24px' }, h('p', {}, `Dein Auszug «${ui.later.name}» ist noch nicht gespeichert.`), h('div', { class: 'row' }, plainBtn('spaeter-ja', 'Prüfen und speichern', () => go({ pre: ui.later }), 'btn main'), plainBtn('spaeter-nein', 'Verwerfen', () => { dropOpen(); render(); }))),
       !need && !ui.pre && (ui.err?.k === 'import' || ui.done?.k === 'import') && h('div', { 'data-k': 'import-st', style: 'margin-bottom:24px' }, status('import')),
-      v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
+      tab === 'plan' && !need && !ui.pre && segments('bereich', ui.tab, AREAS, id => go({ tab: id })), v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
     wide ? h('nav', { class: 'rail', 'aria-label': 'Hauptmenü', 'data-k': 'rail' }, h('h2', {}, 'Finanzplaner'), TABS.map(t => item(t[0])), !need && !ui.pre && h('div', { class: 'foot' }, importButton(true)[0]))
-      : h('nav', { class: 'tabs', 'aria-label': 'Ansichten', 'data-k': 'tabs', inert: off }, QUICK.map(id => quick(id, TABS.find(t => t[0] === id)[1], id, ui.tab === id && !ui.pre, () => go({ tab: id, cat: '', q: '' }))),
-        quick('mehr', 'Mehr', 'mehr', !QUICK.includes(ui.tab), () => { settle({ menu: true }); setTimeout(() => $k('nav-' + ui.tab)?.focus({ preventScroll: true }), 60); }, { 'aria-expanded': String(ui.menu) })),
+      : h('nav', { class: 'tabs', 'aria-label': 'Ansichten', 'data-k': 'tabs', inert: off }, QUICK.map(id => quick(id, TABS.find(t => t[0] === id)[1], id, tab === id && !ui.pre, () => go({ tab: id, cat: '', q: '' }))),
+        quick('mehr', 'Mehr', 'mehr', !QUICK.includes(tab), () => { settle({ menu: true }); setTimeout(() => $k('nav-' + tab)?.focus({ preventScroll: true }), 60); }, { 'aria-expanded': String(ui.menu) })),
     h('div', { class: 'shade' + (ui.menu ? ' open' : ''), onclick: () => settle({ menu: false }) }),
     !wide && h('div', { class: 'layer', 'data-k': 'layer' }, h('nav', { class: 'drawer' + (ui.menu ? ' open' : ''), 'aria-label': 'Hauptmenü', inert: !ui.menu }, h('div', { class: 'bar' }, h('h2', {}, 'Finanzplaner'), h('button', { type: 'button', class: 'round', 'aria-label': 'Menü schliessen', 'data-k': 'menu-zu', onclick: () => { settle({ menu: false }); $k('tab-mehr').focus(); } }, icon('close'))),
       TABS.map(t => item(t[0])))));
@@ -439,7 +439,7 @@ function viewPlan() {
   const cat = id => S.cats.find(c => c.id === id), rows = planMonths(S, y), tot = k => rows.reduce((n, r) => n + r[k], 0), inn = tot('ein'), out = tot('aus'), inv = tot('anlage'), T = p.tax, taxes = T.a > 0 || T.s > 0, rest = inn - out - (rows[11].tax - T.s);
   const part = { uebersicht: planOverview, posten: planItems, vergleich: planCompare }[ui.part];
   return { key: 'plan-' + y + ui.part, period, label: (some ? `Übrig ${restOf(from)}` : 'Übrig im Jahr') + (taxes ? ', nach Steuerrückstellung' : ''), number: chf(rest - inv), sub: [['Einnahmen', chf(inn)], ['Ausgaben', chf(out)], inv > 0 && ['Zurücklegen', chf(inv)], taxes && ['Steuern', chf(rows[11].tax)]],
-    top: segments('part', ui.part, [['uebersicht', 'Übersicht'], ['posten', 'Posten'], ['vergleich', 'Vergleich']], v => go({ part: v })), body: part({ y, p, from, rows, T, taxes, rest, inv, cat }) };
+    top: segments('part', ui.part, [['uebersicht', 'Übersicht'], ['posten', 'Posten'], ['vergleich', 'Bisher']], v => go({ part: v })), body: part({ y, p, from, rows, T, taxes, rest, inv, cat }) };
 }
 const upper = t => t[0].toUpperCase() + t.slice(1);
 const restOf = from => from === 12 ? 'im Dezember' : `${MONTHS[from - 1]} bis Dezember`;

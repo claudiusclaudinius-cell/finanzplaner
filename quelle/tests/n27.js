@@ -3,7 +3,7 @@ require('./lib')({reducedMotion:'reduce',viewport:{width:390,height:844}},async 
 await p.clock.setFixedTime(new Date('2026-12-26T12:00:00'));await p.reload();
 await S(()=>{S=emptyState();const l=[['2026-03-02','Migros',-90000]];for(const m of ['07','08','09','10','11'])l.push([`2026-${m}-01`,'Lohn Muster AG',300000],[`2026-${m}-02`,'Miete',-100000],[`2026-${m}-03`,'Helsana',-30000],[`2026-${m}-05`,'Migros',-40000],[`2026-${m}-09`,'Restaurant A',-20300],[`2026-${m}-28`,'Kino',-1000]);l.push(['2026-10-10','Ryanair',-50000],['2026-12-20','Migros',-77700]);addTx(S.tx,l.map(([d,t,a])=>({d,t,a})));save();go({tab:'start'})});
 let t=await body();A(!/Rückblick|Seit Juli/.test(t),t);
-A.deepEqual(await S(()=>TABS.map(t=>t[1])),['Start','Verlauf','Sparplan','Planung','Buchungen','Reisen','Vermögen','Einstellungen']);
+A.deepEqual(await S(()=>TABS.map(t=>t[1])),['Start','Plan','Verlauf','Buchungen','Reisen','Vermögen','Einstellungen']);
 await k('tab-monat').click();await w();A.equal(await p.locator('[data-k=scope] button').count(),4);await k('scope-alle').click();await w();t=await body();A(/Im Schnitt pro Monat übrig/.test(t)&&/12 Monate/.test(t),t);await bild('verlauf');await k('s-2026-11').click();await w();A.deepEqual(await S(()=>[ui.tab,ui.scope,ui.month]),['monat','monat','2026-11']);
 // Vorlage ausfüllen: nichts ist eingetragen, Vorschläge stehen im Feld
 await S(()=>go({tab:'planung',year:'2027'}));await k('w-vorlage').click();await w(500);

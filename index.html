@@ -270,6 +270,7 @@ option { background: var(--card); color: var(--text); }
 .detail > .line { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
 .under-card { margin: 12px 0 0; }
 .under-card + .under-card { margin-top: 2px; }
+.towers > .seg { grid-column: 1 / -1; margin-bottom: 4px; }
 .towers.one { grid-template-columns: minmax(0, 1fr); }
 
 /* Plan: zwei Säulen im gleichen Massstab. Die Teile einer Säule hängen zusammen. */
@@ -1175,7 +1176,7 @@ function yearVersus(s, v) {
 }
 /* Stand des Sparplans mit der Aussicht bis zum Lernbeginn. Mit geplantem Lohn zählt, was laut Planung übrig bleibt, denn mehr lässt sich nicht zurücklegen, sonst die eigene Sparrate.
    avg = im Schnitt übrig pro Monat, null ohne Planung. tight = die Sparrate ist höher als das. gap = was pro Monat fehlt. byRate = Betrag mit der eigenen Sparrate.
-   suggest = vorgeschlagene Sparrate: die nötige, wenn die Planung dafür reicht, sonst was im Schnitt übrig bleibt, auf 10 Franken. null, wenn die eigene passt, kleine Abweichungen unter 50 Franken zählen nicht. */
+   suggest = vorgeschlagene Sparrate, derselbe Betrag wie im Vergleich: die nötige, höchstens aber, was im Schnitt übrig bleibt, in ganzen Franken. null, wenn die eigene genau so hoch ist. Ist die eigene höher als nötig, kommt der Vorschlag ebenfalls, sonst stünden in Sparplan und Vergleich zwei verschiedene Beträge. */
 function examView(s, now = thisMonth()) {
   const x = examStatus(s, now), v = x.phase === 'lernen' || x.phase === 'fertig' ? null : versus(s, now), e = s.exam; if (!v) return { ...x, avg: null, tight: false, suggest: null, gap: Math.max(0, x.short > 0 && x.need !== null ? x.need - e.rate : 0), byRate: x.proj };
   const f = savePlan(s, now), left = new Map(f.rows.map(r => [r.m, r.free])); let bal = 0, own = false;
@@ -1184,9 +1185,8 @@ function examView(s, now = thisMonth()) {
     if (r.m >= e.learn) { bal += r.plan; return { ...r, bal }; }
     const plan = left.get(r.m) || 0; bal += r.m === now ? r.paid + plan - Math.min(r.paid, Math.max(0, plan)) : plan; return { ...r, plan, bal };
   });
-  const most = Math.floor(Math.max(0, f.avg) / 1000) * 1000, tight = e.rate > Math.max(0, f.avg), fit = v.met ? Math.min(Math.ceil(v.need / 1000) * 1000, most) : most;
-  const suggest = fit > 0 && (!v.met || tight || e.rate < v.need) && (!e.rate || Math.abs(fit - e.rate) >= 5000) ? fit : null;
-  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: f.avg, tight, suggest, gap: v.gap, byRate: x.proj };
+  const fit = Math.max(0, Math.min(v.need, v.free)), tight = e.rate > Math.max(0, v.free), suggest = fit > 0 && fit !== e.rate ? fit : null;
+  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: v.free, tight, suggest, gap: v.gap, byRate: x.proj };
 }
 /* Ein Monat mit Planung und Buchungen, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
 function monthVersus(s, m) {
@@ -1260,14 +1260,18 @@ function planInvest(s, { y, a, b }, amount) {
   p.items.push({ id: uid(), n: 'Geld anlegen', c: c.id, a: amount, r: 1, m: a, e: b });
 }
 const examYears = s => Object.keys(s.plans).filter(y => y >= s.exam.from.slice(0, 4) && y <= shiftMonth(s.exam.learn, -1).slice(0, 4)).sort();
-/* Sparrate als Posten in die Jahresplanung. Ist sie einmal dort, folgt sie jeder Änderung am Sparplan. */
-function linkPlan(s, add) {
-  const e = s.exam, linked = Object.values(s.plans).some(p => p.items.some(i => i.id === 'pruefung')); if (!add && !linked) return;
-  for (const p of Object.values(s.plans)) p.items = p.items.filter(i => i.id !== 'pruefung' && !(add && i.c === examCat(s)?.id));
-  if (!e || !e.rate) return;
-  if (!examCat(s)) s.cats.push({ ...NEW_CATS.find(c => c.id === 'pruefung') });
-  const last = shiftMonth(e.learn, -1);
-  for (const y of examYears(s)) s.plans[y].items.push({ id: 'pruefung', n: 'Sparen für die Anwaltsprüfung', c: examCat(s).id, a: e.rate, r: 1, m: e.from.slice(0, 4) === y ? +e.from.slice(5) : 1, e: last.slice(0, 4) === y ? +last.slice(5) : 12 });
+/* Die Sparrate steht immer als Posten in jeder Jahresplanung bis zum Lernbeginn und folgt dem Sparplan, bei jedem Laden und Speichern. Andere Posten derselben Kategorie fallen dabei weg, sonst zählte sie doppelt. */
+function linkPlan(s) {
+  const e = s.exam, on = !!e && e.rate > 0;
+  if (on && !examCat(s)) s.cats.push({ ...NEW_CATS.find(c => c.id === 'pruefung') });
+  const c = examCat(s)?.id, years = on ? examYears(s) : [], last = e && shiftMonth(e.learn, -1);
+  for (const [y, p] of Object.entries(s.plans)) {
+    const has = years.includes(y), old = p.items.find(i => i.id === 'pruefung');
+    p.items = p.items.filter(i => i === old ? has : !(has && i.c === c));
+    if (!has) continue;
+    const item = { id: 'pruefung', n: 'Sparen für die Anwaltsprüfung', c, a: e.rate, r: 1, m: e.from.slice(0, 4) === y ? +e.from.slice(5) : 1, e: last.slice(0, 4) === y ? +last.slice(5) : 12 };
+    if (old) Object.assign(old, item); else p.items.push(item);
+  }
 }
 function readExam(x) {
   if (x === undefined || x === null) return undefined;
@@ -1491,6 +1495,7 @@ function checkState(o) {
   const state = { v: DATA_V, tx, trips, home, ...(start.begin ? { begin: start.begin } : {}), ...(span ? { ref: span } : {}), ...(exam ? { exam } : {}), worth: Object.fromEntries(['bank', 'inv'].filter(k => worth[k]).map(k => [k, { a: worth[k].a, d: worth[k].d }])),
     plans: Object.fromEntries(Object.entries(plans).map(([y, q]) => [y, { start: q.start, goal: q.goal, tax: q.tax ? { a: q.tax.a, m: q.tax.m, s: q.tax.s } : noTax(), items: q.items.map((i, n) => ({ id: o.v >= 3 && str(i.id) ? i.id : 'alt' + n, n: i.n, c: i.c, a: i.a, r: i.r, m: i.m, e: i.e, ...(q.base && str(i.f) ? { f: i.f, ...(i.own === true ? { own: true } : {}) } : {}) })),
       ...(q.base ? { base: { s: q.base.s === true, t: q.base.t === true }, gone: (Array.isArray(q.gone) ? q.gone : []).filter(str) } : {}) }])), rules: o.rules.map(r => { const l = readShares(r.s); return cleanRule(cats, { w: r.w, c: r.c, ...(r.ki === true ? { ki: true } : {}), ...(r.d === 'in' ? { d: 'in' } : {}), ...(l && r.d !== 'in' ? { s: l } : {}) }); }), imports, cats };
+  if (state.exam) linkPlan(state);
   followPlans(state); return state;
 }
 let afterImport = null;                                   // Zuordnen mit Claude, nur in der Web-App
@@ -1525,6 +1530,7 @@ function jump() {
   ui.month = last ? last.slice(0, 7) : thisMonth();
 }
 function save() {
+  if (S.exam) linkPlan(S);
   followPlans(S);
   if (demo || broken) return demo;
   try { const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); if (localStorage.getItem(KEY) !== raw) throw new Error(); lastRaw = raw; error = ''; afterSave?.(); return true; }
@@ -1732,7 +1738,7 @@ function peopleSetting() {
 
 /* ---------- Ansicht «Sparplan» für die Anwaltsprüfung ---------- */
 const inMonth = m => 'im ' + showMonth(m), months = n => many(n, 'Monat', 'Monate');
-/* Jede Änderung am Sparplan zieht den Posten in der Jahresplanung nach, falls es ihn dort gibt */
+/* Jede Änderung am Sparplan zieht den Posten in der Jahresplanung nach */
 const examEdit = fn => v => { fn(v); linkPlan(S); };
 const examPick = (k, label, v, from, n, fn) => pick(k, label, v, Array.from({ length: n + 1 }, (_, i) => shiftMonth(from, i)).concat(v > shiftMonth(from, n) ? [v] : []).map(m => [m, showMonth(m)]), examEdit(fn));
 
@@ -1760,10 +1766,16 @@ function viewExamStart() {
 
 /* Links, was die Lernzeit kostet, rechts, was bis zum Lernbeginn zusammenkommt. Ein Lohn in der Lernzeit deckt einen Teil der Kosten und steht deshalb rechts. */
 function examTowers(e, x) {
+  const per = x.avg !== null && x.need > 0, top = per && segments('xm', ui.xm ? 'monat' : 'alles', [['alles', 'Insgesamt'], ['monat', 'Pro Monat']], v => go({ xm: v === 'monat' })), size = WIDE.matches ? 350 : 262;
   const need = fitBlocks(e.items.map(i => ({ n: i.n || 'Neuer Posten', a: i.r ? i.a * x.n : i.a })), x.mon * x.n + x.once), cost = need.reduce((n, b) => n + b.a, 0), wage = Math.max(0, cost - x.target), have = Math.max(0, Math.min(x.total, x.proj)), more = Math.max(0, x.proj - have), miss = Math.max(0, x.target - have - more);
   const got = [miss > 0 && { n: 'Es fehlen', a: miss, cls: 'miss' }, more > 0 && { n: 'Kommt dazu', a: more, cls: 'own' }, wage > 0 && { n: 'Lohn', a: wage, cls: 'left' }, have > 0 && { n: 'Gespart', a: have, cls: 'have' }].filter(Boolean);
-  const scale = (WIDE.matches ? 350 : 262) / Math.max(1, cost, got.reduce((n, b) => n + b.a, 0));
-  return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, tower('ex-braucht', 'Das brauchst du', cost, need, scale, { exam: 'bedarf' }), tower('ex-kommt', `Bis ${showMonth(e.learn)}`, have + more + wage, got, scale, { exam: 'monate' })));
+  if (per && ui.xm) {
+    /* Was noch fehlt, auf die Monate bis zum Lernbeginn verteilt, im Verhältnis der Kosten. Dieselben Beträge wie im Vergleich pro Monat. */
+    const costs = fitBlocks(need.map(b => ({ n: b.n, a: b.a * x.need / cost })), x.need), can = asideBlocks({ want: x.need, free: x.avg, gap: x.gap, move: 0 }), scale = size / Math.max(1, x.need, can.reduce((n, b) => n + b.a, 0));
+    return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, top, tower('ex-braucht', 'Nötig pro Monat', x.need, costs, scale, { exam: 'bedarf' }), tower('ex-kommt', 'Möglich pro Monat', x.avg, can, scale, { tab: 'plan', vy: '' })));
+  }
+  const scale = size / Math.max(1, cost, got.reduce((n, b) => n + b.a, 0));
+  return h('section', { 'data-k': 'bild' }, h('div', { class: 'card towers in' }, top, tower('ex-braucht', 'Das brauchst du', cost, need, scale, { exam: 'bedarf' }), tower('ex-kommt', `Bis ${showMonth(e.learn)}`, have + more + wage, got, scale, { exam: 'monate' })));
 }
 /* Steuerrückstellung: eigenes Geld neben dem Sparziel. Eine gebuchte Steuerzahlung geht davon weg. */
 function taxCard() {
@@ -1784,7 +1796,7 @@ function planCourse(e, x, end) {
 /* Passt die eigene Sparrate nicht mehr zur Planung, schlägt die App eine neue vor. Übernommen wird sie nur auf Tippen. */
 function rateCard(e, x, setRate) {
   if (!x.suggest) return null;
-  return h('section', { 'data-k': 'vorschlag' }, h('div', { class: 'card pad in rows' }, line('Vorgeschlagene Sparrate', plain(x.suggest)), h('p', { class: 'side' }, e.rate ? `Nach deiner Planung, bisher ${plain(e.rate)}` : 'Nach deiner Planung'), h('div', { class: 'row' }, setRate(e.rate ? 'rate-mehr' : 'rate-neu', x.suggest))));
+  return h('section', { 'data-k': 'vorschlag' }, h('div', { class: 'card pad in rows' }, line('Vorgeschlagene Sparrate', plain(x.suggest)), h('p', { class: 'side' }, `${x.short > 0 ? 'Mehr lässt deine Planung nicht zu' : 'Das reicht für dein Ziel'}${e.rate ? `, bisher ${plain(e.rate)}` : ''}`), h('div', { class: 'row' }, setRate(e.rate ? 'rate-mehr' : 'rate-neu', x.suggest))));
 }
 
 /* Teil 1: Wo stehe ich, was ist diesen Monat zu tun? */
@@ -1801,7 +1813,7 @@ function examNow(e, x) {
     : x.short <= 0 ? [h('h3', {}, 'Auf Kurs'), h('p', {}, `Mit ${chf(e.rate)} pro Monat hast du ${end} ${chf(x.proj)}${x.short < 0 ? `, das sind ${chf(-x.short)} mehr als nötig` : ''}.`)]
     : [h('h3', {}, 'Noch nicht auf Kurs'), h('p', { class: 'warn' }, `Mit ${chf(e.rate)} pro Monat fehlen ${end} ${chf(x.short)}.`),
       h('p', {}, [x.need !== null ? `Es reicht mit ${chf(x.need)} pro Monat` : 'Mehr sparen reicht bis dahin nicht', x.later ? `, oder wenn du ${months(x.later)} später mit Lernen beginnst` : '', '.']), x.need !== null && h('div', { class: 'row' }, setRate('rate-mehr', x.need))];
-  const room = learning ? null : examRoom(S), f = learning ? null : savePlan(S), years = examYears(S), linked = years.filter(y => S.plans[y].items.some(i => i.id === 'pruefung')), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4), early = e.have ? 0 : [...examPaid(S)].reduce((n, [m, p]) => m < e.from ? n + p.a : n, 0);
+  const room = learning ? null : examRoom(S), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4), early = e.have ? 0 : [...examPaid(S)].reduce((n, [m, p]) => m < e.from ? n + p.a : n, 0);
   const picture = !learning && examTowers(e, x), tax = taxCard();
   const status0 = h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, learning && bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs'))));
   const side = [!learning && rateCard(e, x, setRate), tax, status0,
@@ -1814,11 +1826,7 @@ function examNow(e, x) {
         early > 0 && h('div', { class: 'row' }, plainBtn('ex-early', `${chf(early)} von vorher dazurechnen`, () => commit('ex-have', () => { e.have = early; }), 'link')),
         toggle('ex-own', 'Liegt auf einem eigenen Sparkonto', e.own, v => commit('ex-own', () => { e.own = v; })), h('p', { class: 'side' }, 'Nur dann erscheint das Ersparte unter «Vermögen» zusätzlich zum Bankkonto.'), h('div', {}, status('ex-own'))])))];
   return [flowOffer(e, x), split(picture, side) || [picture, side],
-    !learning && h('section', { 'data-k': 'platz' }, h('h2', {}, 'Neben deinen Ausgaben'),
-      f ? [h('div', { class: 'list', style: 'margin-bottom:14px' }, goCard('zu-vergleich', 3, [line('Es bleiben im Schnitt', chf(f.avg)), e.rate > f.avg ? h('span', { class: 'warn' }, `${chf(e.rate - f.avg)} weniger als deine Sparrate`) : h('span', { class: 'side' }, 'pro Monat, zum Vergleich')], { tab: 'plan' })),
-        e.rate > 0 && (linked.length && linked.length === years.length ? h('p', { class: 'side' }, `Die Sparrate steht in deiner Planung ${linked.join(' und ')} und folgt jeder Änderung hier.`)
-          : h('div', { class: 'row' }, action('in-plan', `In die Planung ${years.join(' und ')} übernehmen`, async step => { await step(1); linkPlan(S, true); return save() ? 'Übernommen' : null; })))]
-      : h('div', { class: 'list' }, goCard('ex-planung', 3, [h('span', { class: 'name' }, `Lohn und Kosten ${ry} planen`), h('br'), h('span', { class: 'side' }, 'Danach siehst du hier, ob die Sparrate aufgeht')], { tab: 'planung', year: ry }))),
+    !learning && !savePlan(S) && h('section', { 'data-k': 'platz' }, h('div', { class: 'list' }, goCard('ex-planung', 3, [h('span', { class: 'name' }, `Lohn und Kosten ${ry} planen`), h('br'), h('span', { class: 'side' }, 'Danach siehst du hier, ob die Sparrate aufgeht')], { tab: 'planung', year: ry }))),
     !learning && investPart(e, x, room),
     !learning && h('section', { 'data-k': 'tipp' }, h('h2', {}, 'So läuft es von selbst'), h('p', {}, 'Richte im E-Banking einen Dauerauftrag auf ein eigenes Sparkonto ein, am besten kurz nach dem Lohn, mit der Mitteilung «Sparen Anwaltsprüfung». Importierst du deinen Kontoauszug, erkennt die App die Überweisung daran und führt deinen Stand nach. Den Rest legst du erst an, wenn der Monat vorbei und importiert ist.')),
     h('section', { 'data-k': 'ex-weg' }, sure('pruefung-weg', 'Sparplan löschen', 'Bedarf, Termine und von Hand eingetragene Beträge löschen? Deine Buchungen bleiben erhalten.', 'Löschen', () => { delete S.exam; linkPlan(S); save(); go({}); }))];
@@ -2228,10 +2236,10 @@ function tower(k, title, total, list, scale, to) {
 /* Rechte Säule: was auf die Seite soll, wie viel davon gedeckt ist und was fehlt oder übrig bleibt */
 function asideBlocks(v) {
   const covered = Math.min(v.want, Math.max(0, v.free)), left = Math.max(0, v.free - v.want);
-  return [left > 0 && { n: 'Übrig', a: left, cls: 'left' }, v.gap > 0 && { n: 'Es fehlen', a: Math.min(v.gap, v.want), v: v.gap, cls: 'miss' }, v.move > 0 && { n: 'Eigene Konten', a: v.move, cls: 'own' }, covered > 0 && { n: v.gap > 0 ? 'Gedeckt' : 'Sparplan', a: covered, cls: 'have' }].filter(Boolean);
+  return [left > 0 && { n: 'Übrig', a: left, cls: 'left' }, v.gap > 0 && { n: 'Es fehlen', a: Math.min(v.gap, v.want), v: v.gap, cls: 'miss' }, v.move > 0 && { n: 'Eigene Konten', a: v.move, cls: 'own' }, covered > 0 && { n: S.exam.rate === covered ? 'Sparrate' : 'Zurücklegen', a: covered, cls: 'have' }].filter(Boolean);
 }
 const twoTowers = (v, spend, aside, plan, saving) => { const sum = l => l.reduce((n, b) => n + b.a, 0), scale = (WIDE.matches ? 330 : 270) / Math.max(1, sum(spend), sum(aside));
-  return h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite', v.want + v.move, aside, scale, saving)); };
+  return h('div', { class: 'card towers in' }, tower('vg-aus', 'Ausgeben', v.spend, spend, scale, plan), tower('vg-seite', 'Auf die Seite nötig', v.want + v.move, aside, scale, saving)); };
 /* Monate eines Jahres als eine Form: unten ausgeben, darüber, was auf die Seite kann. Was zum Sparplan fehlt, steht bewusst nicht hier (Wunsch: verwirrt bei einzelnen Monaten), sondern oben und bei «Alle Jahre». «Vom Ersparten» nur, wenn ein Monat mehr kostet, als hereinkommt. */
 function monthSteps(rows) {
   const parts = r => [['miss', 'Vom Ersparten', Math.max(0, -r.free)], ['have', 'Auf die Seite', Math.max(0, r.free) + r.move], ['out', 'Ausgeben', Math.max(0, r.spend + Math.min(0, r.free))]];
@@ -2245,7 +2253,7 @@ function viewCompareYear(v, all, top) {
   const part = z => z.first.endsWith('-01') ? z.last.endsWith('-12') ? '' : `bis ${MONTHS[+z.last.slice(5) - 1]}` : z.last.endsWith('-12') ? `ab ${MONTHS[+z.first.slice(5) - 1]}` : `${MON[+z.first.slice(5) - 1][1]} bis ${MON[+z.last.slice(5) - 1][1]}`;
   const picture = h('section', { 'data-k': 'zwei' }, twoTowers(x, spendBlocks(x), asideBlocks(x), plan, saving)), ways = planWays(v, x.gap, Math.max(0, left), 'in diesem Jahr', plan);
   const rest = [h('section', { 'data-k': 'schritte' }, h('h2', {}, 'Monat für Monat'), monthSteps(x.rows)),
-    h('section', { 'data-k': 'jahre' }, h('h2', {}, all.length > 1 ? 'Alle Jahre' : 'Das Jahr'), h('div', { class: 'card pad in' }, h('div', { class: 'year side' }, h('span'), h('span', { class: 'num' }, 'Ausgeben'), h('span', { class: 'num' }, 'Auf die Seite'), h('span')),
+    h('section', { 'data-k': 'jahre' }, h('h2', {}, all.length > 1 ? 'Alle Jahre' : 'Das Jahr'), h('div', { class: 'card pad in' }, h('div', { class: 'year side' }, h('span'), h('span', { class: 'num' }, 'Ausgeben'), h('span', { class: 'num' }, 'Auf die Seite nötig'), h('span')),
       all.map(z => row(z.y, z.y, part(z), z.spend, z.want + z.move, z.free - z.want)), all.length > 1 && row('alle', 'Zusammen', '', sum('spend'), sum('want') + sum('move'), whole),
       h('p', { class: 'side', 'data-k': 'vj-monat' }, `${whole < 0 ? 'Zum Sparplan fehlen' : 'Übrig sind'} ${chf(each)} pro Monat.`)))];
   return { key: 'vergleich-jahr', top, period: [x.y, n => { const to = all[at0 + n]; if (to) settle({ vy: to.y }); }], label: left < 0 ? 'Es fehlen in diesem Jahr' : 'Übrig in diesem Jahr', number: chf(Math.abs(left)), sub: `Einnahmen ${chf(x.inn)}, ${monthSpan(x.first, x.last)}`, body: split([picture, ways], rest) || [picture, ways, rest] };
@@ -2256,7 +2264,7 @@ function planWays(v, gap, left, unit, plan) {
   const ways = gap > 0 ? [goCard('vg-weniger', 1, twoLines('Weniger ausgeben', `${chf(gap)} ${unit}`), plan), v.later && goCard('vg-spaeter', 2, twoLines('Oder später lernen', `etwa ab ${showMonth(v.later)}`), { tab: 'pruefung', exam: 'bedarf' })]
     : [left > 0 && goCard('vg-anlegen', 1, twoLines('Übrig zum Anlegen', `${chf(left)} ${unit}`), saving)];
   const rate = examView(S).suggest;
-  if (rate) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate anpassen' : 'Sparrate festlegen', `auf ${chf(rate)}${e.rate ? `, bisher ${chf(e.rate)}` : ''}`), saving));
+  if (rate) ways.push(goCard('vg-rate', 3, twoLines('Vorgeschlagene Sparrate', `${chf(rate)}${e.rate ? `, bisher ${chf(e.rate)}` : ''}`), saving));
   return ways.some(Boolean) && h('section', { 'data-k': 'wege' }, h('h2', {}, gap > 0 ? 'So geht es auf' : 'Es geht auf'), h('div', { class: 'card group' }, ways));
 }
 const monthWhole = m => isWhole(firstDay(S), dataTill(S), spanOf('monat', m));
@@ -2322,7 +2330,7 @@ function morph(a, b) {
 
 /* ---------- Zustand der Ansicht ---------- */
 const TABS = [['start', 'Start'], ['plan', 'Plan'], ['monat', 'Verlauf'], ['buchungen', 'Buchungen'], ['reisen', 'Reisen'], ['vermoegen', 'Vermögen'], ['einstellungen', 'Einstellungen']];
-let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
+let ui = { tab: 'start', month: thisMonth(), scope: 'alle', year: String(new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0)), part: 'uebersicht', exam: 'stand', vy: '', xm: false, span: 'monat', sort: 'neu', q: '', cat: '', limit: 100,
   pre: null, ask: null, open: '', shut: '', sub: '', subShut: '', grp: null, menu: false, pop: '', opening: true, busy: null, done: null, err: null, sure: '', note: '', job13: false, newTrip: false, mix: null, since: SINCE, skip: [], newKind: 'aus', newTop: '' };
 let doneTimer, openTimer;
 class Fail extends Error { constructor(k, text, raw) { super(text); this.k = k; this.raw = raw; } }
@@ -2818,6 +2826,7 @@ function planItems({ y, p, from, T, cat }) {
     if (!cats.length) return null;
     return h('section', { 'data-k': 'g-' + k }, h('h2', {}, title), text && h('p', { class: 'side' }, text), sorted.map(({ n: head, list }) => [head && h('h3', {}, head), h('div', { class: 'list', 'data-k': `pl-${k}-${head}` }, list.map((i, n) => {
       const off = from > 1 && !firstDue(i, from), id = 'i-' + i.id, when = rhythmText(i, from);
+      if (i.id === 'pruefung') return goCard('zu-sparrate', n, [line(i.n, chf(i.a)), h('span', { class: 'side' }, when + ', aus dem Sparplan')], { tab: 'pruefung', exam: 'stand', open: 'ex-rate' });
       return fold(id, n, [line(i.n || 'Neuer Posten', i.a ? chf(i.a) : hints.has(i.id) ? h('span', { class: 'side' }, 'Vorschlag ' + chf(hints.get(i.id))) : 'Betrag fehlt'), h('span', { class: 'side' }, when + (off ? ', zählt nicht: vor dem Beginn' : '') + (!p.base || follows(i) || i.id === 'pruefung' ? '' : i.f ? `, für ${y} geändert` : `, nur ${y}`))], () => [
         h('div', { class: 'fields' }, field('pn-' + i.id, 'Bezeichnung', i.n, v => { i.n = tidy(v); }), amountField('pa-' + i.id, 'Betrag', i.a, v => { i.a = v; }, false, hints.get(i.id)),
           pick('pr-' + i.id, 'Wie oft', i.r, RHYTHM, v => { i.r = +v; if (i.e < i.m) i.e = 12; }), pick('pm-' + i.id, i.r === 12 ? 'Fällig im' : 'Ab', i.m, MON, v => { i.m = +v; if (i.e < i.m) i.e = 12; }), i.r !== 12 && pick('pe-' + i.id, 'Bis', i.e, MON.slice(i.m - 1), v => { i.e = +v; }),

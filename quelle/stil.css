@@ -103,6 +103,7 @@ section { margin-top: 36px; }
 section:first-child { margin-top: 0; }
 section > h2 { margin-bottom: 14px; }
 section > h3 { margin: 24px 0 10px; }
+section > h2 + h3 { margin-top: 0; }
 section > p { margin-bottom: 14px; max-width: 62ch; }
 section > .row { margin-top: 14px; }
 .list { display: grid; gap: 10px; }

@@ -121,9 +121,17 @@ function viewMonth() {
     Math.abs(away) >= 100 && h('p', { class: 'side under-card', 'data-k': 'ohne-reisen' }, `Ohne Reisen von ${chf(away)}.`),
     v?.reserve > 0 && h('p', { class: 'side under-card' }, `In den Fixkosten sind ${chf(v.reserve)} für Steuern reserviert.`));
   const aside = v && (v.want > 0 || v.aside > 0) ? h('section', { 'data-k': 'seite' }, h('h2', {}, 'Auf die Seite gelegt'), h('div', { class: 'list' }, goCard('seite', 0, [line(v.want > 0 ? `Geplant ${plain(v.want)}` : 'Ohne Plan', plain(v.aside)), v.want > 0 && bar(v.aside / v.want, false, 'Anteil des Plans')], { tab: 'pruefung', exam: 'stand' }))) : examMonthCard();
-  const parts = reviewParts({ ...r, worse: r.worse.filter(daily), better: r.better.filter(daily) }), weeks = weekCard(m);
+  const parts = reviewParts({ ...r, worse: r.worse.filter(daily), better: r.better.filter(daily) }), weeks = weekCard(m), big = bigCard(m);
   return { key: 'monat', ...base, ...top, sub: [top.number !== chf(spent + away) && ['Ausgegeben', chf(spent + away)], ['Einnahmen', chf(x.inn)], x.inv && (x.inv > 0 ? ['Zurückgelegt', chf(x.inv)] : ['Bezogen', chf(-x.inv)]), fromTax > 0 && ['Aus Steuerrückstellung', chf(fromTax)]],
-    body: split([picture, open, budget], [aside, parts, weeks, rest]) || [picture, open, aside, parts, weeks, budget, rest] };
+    body: split([picture, open, budget], [big, aside, parts, weeks, rest]) || [picture, big, open, aside, parts, weeks, budget, rest] };
+}
+/* Grosse Beträge, die nicht jeden Monat kommen: in vergangenen Monaten gebucht, in künftigen geplant */
+function bigCard(m) {
+  const { inn, out } = bigAmounts(S, m), y = m.slice(0, 4); if (!inn.length && !out.length) return null;
+  const note = f => [f.t ? shortDay(f.t.d) : m > dataTill(S).slice(0, 7) ? '' : monthWhole(m) ? 'Geplant, keine passende Buchung' : 'Geplant, noch nicht gebucht', f.t && f.t.a > 0 && f.c.k === 'aus' ? `Rückzahlung, ${f.c.n}` : f.n === f.c.n ? '' : f.c.n, f.t && f.own && francs(f.own) !== francs(f.a) && `geplant ${chf(f.own)}`, f.tax && 'aus der Steuerrückstellung'].filter(Boolean).join(', ');
+  const to = f => f.t ? { tab: 'buchungen', cat: f.c.id, q: '', span: 'monat', month: m, open: 't-' + f.t.id } : { tab: 'planung', year: y, part: f.i ? 'posten' : 'uebersicht', open: f.i && S.plans[y]?.items.some(i => i.id === f.i.id) ? 'i-' + f.i.id : f.i ? '' : 'p-tax' };
+  const block = (title, l, sign) => l.length > 0 && [h('h3', {}, title), h('div', { class: 'card group' }, l.map((f, i) => goCard(`gross-${sign ? 'e' : 'a'}${i}`, i, [line(f.n, sign + chf(f.a)), h('span', { class: 'side' }, note(f))], to(f))))];
+  return h('section', { 'data-k': 'gross' }, h('h2', {}, 'Grosse Beträge'), block('Einnahmen', inn, '+'), block('Ausgaben', out, ''));
 }
 /* Beide Säulen in derselben Reihenfolge und mit denselben Farben */
 function pairBlocks(a, sa, b, sb) {
@@ -140,7 +148,8 @@ function viewAhead(m, base) {
   const spend = francs(p.spend), aside = francs(p.free + p.move), have = Math.max(0, aside), blocks = fitBlocks(groupSums(c => p.by.get(c.id) || 0), spend), scale = (WIDE.matches ? 330 : 270) / Math.max(1, spend, have);
   const picture = h('section', { 'data-k': 'zwei' }, h('div', { class: 'card towers in' }, tower('va-aus', 'Ausgeben', spend, blocks, scale, plan), tower('va-seite', aside < 0 ? 'Vom Ersparten' : 'Auf die Seite', Math.abs(aside), aside < 0 ? [{ n: 'Entnahme', a: -aside, cls: 'miss' }] : have ? [{ n: 'Möglich', a: have, cls: 'have' }] : [], scale, { tab: 'pruefung', exam: 'stand' })),
     h('p', { class: 'side under-card' }, 'Noch keine Buchungen in diesem Monat.'));
-  return { key, ...base, label: 'Prognose gemäss Plan', number: chf(spend), sub: [['Einnahmen', chf(p.inn)]], body: [picture, h('section', { class: 'list' }, goCard('voraus-plan', 1, h('span', { class: 'name' }, 'Plan anpassen'), plan))] };
+  const big = bigCard(m), change = h('section', { class: 'list' }, goCard('voraus-plan', 1, h('span', { class: 'name' }, 'Plan anpassen'), plan));
+  return { key, ...base, label: 'Prognose gemäss Plan', number: chf(spend), sub: [['Einnahmen', chf(p.inn)]], body: (big && split([picture, change], [big])) || [picture, big, change] };
 }
 /* Alltag nach Wochen, eine Woche antippen zeigt, wofür */
 function weekCard(m) {

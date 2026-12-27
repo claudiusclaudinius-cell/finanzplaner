@@ -41,25 +41,29 @@ function taxCard() {
     h('span', { class: 'line side' }, h('span', {}, `${plain(t.per)} pro Monat`), h('span', {}, when)), short > 0 && h('span', { class: 'warn block-line' }, `Bis dann fehlen ${chf(short)}`), t.last && h('span', { class: 'side block-line' }, `${chf(t.last.a)} im ${MONTHS[+t.last.m.slice(5) - 1]} bezahlt`)], { tab: 'planung', year: y, part: 'uebersicht', open: 'p-tax' })));
 }
 
-/* Kurs nach der Planung: dieselbe Aussage wie im Vergleich. Eine Sparrate, die sich nicht bezahlen lässt, sagt die App deutlich und schlägt sie nie selbst vor. */
-function planCourse(e, x, end, setRate) {
-  const bad = x.short > 0, most = Math.floor(Math.max(0, x.avg) / 1000) * 1000, fit = bad ? most : Math.min(rateUp(x.need), Math.max(most, 0));
-  return [h('h3', {}, bad ? 'Noch nicht auf Kurs' : e.rate ? 'Auf Kurs' : 'Nötige Sparrate'),
+/* Kurs nach der Planung: dieselbe Aussage wie im Vergleich */
+function planCourse(e, x, end) {
+  const bad = x.short > 0;
+  return [h('h3', {}, bad ? 'Noch nicht auf Kurs' : 'Auf Kurs'),
     bad ? h('p', { class: 'warn' }, `Nach deiner Planung fehlen ${end} ${chf(x.short)}.`) : h('p', {}, `Nach deiner Planung hast du ${end} ${chf(x.proj)}${x.short < 0 ? `, das sind ${chf(-x.short)} mehr als nötig` : ''}.`),
     h('p', {}, `Im Schnitt bleiben ${chf(x.avg)} pro Monat, nötig sind ${chf(x.need)}.`),
-    x.tight && h('p', { class: 'warn' }, `Deine Sparrate von ${chf(e.rate)} ist höher als das, was übrig bleibt.`),
-    h('div', { class: 'row' }, bad && plainBtn('zum-vergleich', 'So geht es auf', () => go({ tab: 'plan' }), 'btn main'), fit > 0 && (x.tight || e.rate < (bad ? 0 : x.need) || !e.rate) && fit !== e.rate && setRate(e.rate ? 'rate-mehr' : 'rate-neu', fit))];
+    bad && h('div', { class: 'row' }, plainBtn('zum-vergleich', 'So geht es auf', () => go({ tab: 'plan' }), 'btn'))];
+}
+/* Passt die eigene Sparrate nicht mehr zur Planung, schlägt die App eine neue vor. Übernommen wird sie nur auf Tippen. */
+function rateCard(e, x, setRate) {
+  if (!x.suggest) return null;
+  return h('section', { 'data-k': 'vorschlag' }, h('div', { class: 'card pad in rows' }, line('Vorgeschlagene Sparrate', plain(x.suggest)), h('p', { class: 'side' }, e.rate ? `Nach deiner Planung, bisher ${plain(e.rate)}` : 'Nach deiner Planung'), h('div', { class: 'row' }, setRate(e.rate ? 'rate-mehr' : 'rate-neu', x.suggest))));
 }
 
 /* Teil 1: Wo stehe ich, was ist diesen Monat zu tun? */
 function examNow(e, x) {
   const learning = x.phase === 'lernen' || x.phase === 'fertig', end = `Ende ${showMonth(shiftMonth(e.learn, -1))}`, now = thisMonth();
   if (!x.target) return h('section', {}, h('h2', {}, 'Zuerst der Bedarf'), h('p', {}, 'Trag ein, was die Lernzeit kostet. Daraus ergibt sich dein Sparziel.'), h('div', { class: 'row' }, plainBtn('zum-bedarf', 'Bedarf eintragen', () => go({ exam: 'bedarf' }), 'btn main')));
-  const setRate = (k, r) => plainBtn(k, `Sparrate auf ${chf(r)} setzen`, () => commit('pruefung-kurs', () => { e.rate = r; linkPlan(S); }), 'btn main');
+  const setRate = (k, r) => plainBtn(k, x.suggest ? `${plain(r)} übernehmen` : `Sparrate auf ${chf(r)} setzen`, () => commit('pruefung-kurs', () => { e.rate = r; linkPlan(S); }), 'btn main');
   const course = learning ? [h('h3', {}, x.phase === 'fertig' ? 'Die Lernzeit ist vorbei' : x.total >= x.soll ? 'Es reicht' : 'Es wird knapp'),
       x.phase === 'lernen' && (x.total >= x.soll ? h('p', {}, `Für Ende ${showMonth(now)} sind noch ${chf(x.soll)} vorgesehen.`) : h('p', { class: 'warn' }, `Für Ende ${showMonth(now)} sind noch ${chf(x.soll)} vorgesehen, dir fehlen ${chf(x.soll - x.total)}.`)),
       h('p', { class: 'side' }, 'Überweist du Geld vom Sparkonto zurück, gib der Buchung die Kategorie «Sparen für die Anwaltsprüfung». Dann stimmt der Stand.')]
-    : x.avg !== null && (x.total < x.target || x.short > 0) ? planCourse(e, x, end, setRate)
+    : x.avg !== null && (x.total < x.target || x.short > 0) ? planCourse(e, x, end)
     : x.total >= x.target ? [h('h3', {}, 'Ziel erreicht'), h('p', {}, `Du hast ${chf(x.total - x.target)} mehr als nötig.`)]
     : !e.rate ? [h('h3', {}, 'Nötige Sparrate'), x.need === null ? h('p', { class: 'warn' }, 'Bis zum Lernbeginn bleibt kein Monat mehr zum Sparen. Verschiebe die Termine oder senke den Bedarf.') : [h('p', {}, `Mit ${chf(x.need)} pro Monat hast du ${end} genug.`), h('div', { class: 'row' }, setRate('rate-neu', x.need))]]
     : x.short <= 0 ? [h('h3', {}, 'Auf Kurs'), h('p', {}, `Mit ${chf(e.rate)} pro Monat hast du ${end} ${chf(x.proj)}${x.short < 0 ? `, das sind ${chf(-x.short)} mehr als nötig` : ''}.`)]
@@ -68,7 +72,7 @@ function examNow(e, x) {
   const room = learning ? null : examRoom(S), f = learning ? null : savePlan(S), years = examYears(S), linked = years.filter(y => S.plans[y].items.some(i => i.id === 'pruefung')), ry = room?.y || (e.from > now ? e.from : now).slice(0, 4), early = e.have ? 0 : [...examPaid(S)].reduce((n, [m, p]) => m < e.from ? n + p.a : n, 0);
   const picture = !learning && examTowers(e, x), tax = taxCard();
   const status0 = h('section', { 'data-k': 'kurs' }, h('h2', {}, learning ? 'Anwaltsprüfung' : '1. Anwaltsprüfung'), h('div', { class: 'card pad in' }, learning && bar(x.total / x.target, learning && x.phase === 'lernen' && x.total < x.soll, 'Anteil des Zielbetrags'), course, h('div', {}, status('pruefung-kurs'))));
-  const side = [tax, status0,
+  const side = [!learning && rateCard(e, x, setRate), tax, status0,
     x.phase === 'vorher' && h('section', {}, h('p', {}, `Der Sparplan beginnt ${inMonth(e.from)}.`)),
     (x.phase === 'sparen' || x.work && x.keep > 0) && h('section', { 'data-k': 'jetzt' }, h('h2', {}, showMonth(now)), examMonth(x.rows.find(r => r.m === now), 0, 'Zurückgelegt')),
     !learning && h('section', { 'data-k': 'plan' }, h('h2', {}, 'Sparrate und Start'), h('div', { class: 'list' },

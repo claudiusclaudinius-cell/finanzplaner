@@ -790,6 +790,11 @@ function examRoom(s, now = thisMonth()) {
 /* Prognose: Was bleibt in jedem Monat bis zum Lernbeginn übrig, und wie viel kommt zusammen, wenn alles davon zurückgelegt wird?
    Übrig = Einnahmen minus Ausgaben, Umbuchungen und Steuerrückstellung, vor Sparrate und Anlegen. Der Kontostand zählt nicht mit.
    Jahre ohne eigene Planung mit Lohn führen das Jahr davor fort, ohne einmalige Posten (guess = Vorlage). null, solange kein Lohn geplant ist. */
+/* Ein Monat aus der Jahresplanung. tax = Veränderung der Steuerrückstellung, free = was auf die Seite kann */
+function planRow(s, m) {
+  const y = m.slice(0, 4), n = +m.slice(5), p = s.plans[y], all = planMonths(s, y), r = all[n - 1], tax = r.tax - (n > 1 ? all[n - 2].tax : p.tax.s);
+  return { m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, by: new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, p.items.reduce((z, i) => i.c === c.id ? z + due(i, n) : z, 0)])) };
+}
 function savePlan(s, now = thisMonth()) {
   const e = s.exam; let first = [now, e.from, s.begin || ''].sort().at(-1); const wage = p => p.items.some(i => i.c === 'lohn' && i.a > 0), plans = { ...s.plans }, z = { ...s, plans }, from = new Map(), rows = [];
   let base = Object.keys(plans).filter(y => y < first.slice(0, 4) && wage(plans[y])).sort().at(-1);
@@ -802,8 +807,8 @@ function savePlan(s, now = thisMonth()) {
   for (let m = first; m < e.learn; m = shiftMonth(m, 1)) {
     const y = m.slice(0, 4), n = +m.slice(5);
     if (!from.has(y) && !(plans[y] && wage(plans[y]))) extend(y);
-    const p = plans[y], all = planMonths(z, y), r = all[n - 1], tax = r.tax - (n > 1 ? all[n - 2].tax : p.tax.s);
-    rows.push({ m, inn: r.ein, out: r.aus, move: r.neutral, tax, free: r.ein - r.aus - r.neutral - tax, guess: from.get(y), by: new Map(s.cats.filter(c => c.k === 'aus').map(c => [c.id, p.items.reduce((z, i) => i.c === c.id ? z + due(i, n) : z, 0)])), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
+    const p = plans[y];
+    rows.push({ ...planRow(z, m), guess: from.get(y), rare: p.items.filter(i => i.r !== 1 && i.a > 0 && due(i, n) && ['ein', 'aus'].includes(s.cats.find(c => c.id === i.c)?.k)) });
   }
   if (!rows.length) return null;
   /* Was diesen Monat schon überwiesen ist, steckt im bisher Gesparten */
@@ -836,25 +841,38 @@ function yearVersus(s, v) {
   return out;
 }
 /* Stand des Sparplans mit der Aussicht bis zum Lernbeginn. Mit geplantem Lohn zählt, was laut Planung übrig bleibt, denn mehr lässt sich nicht zurücklegen, sonst die eigene Sparrate.
-   avg = im Schnitt übrig pro Monat, null ohne Planung. tight = die Sparrate ist höher als das. gap = was pro Monat fehlt. byRate = Betrag mit der eigenen Sparrate. */
+   avg = im Schnitt übrig pro Monat, null ohne Planung. tight = die Sparrate ist höher als das. gap = was pro Monat fehlt. byRate = Betrag mit der eigenen Sparrate.
+   suggest = vorgeschlagene Sparrate: die nötige, wenn die Planung dafür reicht, sonst was im Schnitt übrig bleibt, auf 10 Franken. null, wenn die eigene passt, kleine Abweichungen unter 50 Franken zählen nicht. */
 function examView(s, now = thisMonth()) {
-  const x = examStatus(s, now), v = x.phase === 'lernen' || x.phase === 'fertig' ? null : versus(s, now), e = s.exam; if (!v) return { ...x, avg: null, tight: false, gap: Math.max(0, x.short > 0 && x.need !== null ? x.need - e.rate : 0), byRate: x.proj };
+  const x = examStatus(s, now), v = x.phase === 'lernen' || x.phase === 'fertig' ? null : versus(s, now), e = s.exam; if (!v) return { ...x, avg: null, tight: false, suggest: null, gap: Math.max(0, x.short > 0 && x.need !== null ? x.need - e.rate : 0), byRate: x.proj };
   const f = savePlan(s, now), left = new Map(f.rows.map(r => [r.m, r.free])); let bal = 0, own = false;
   const rows = x.rows.map(r => {
     if (r.m < now) { bal = r.bal; own = true; return r; } if (!own) { bal = e.have; own = true; }
     if (r.m >= e.learn) { bal += r.plan; return { ...r, bal }; }
     const plan = left.get(r.m) || 0; bal += r.m === now ? r.paid + plan - Math.min(r.paid, Math.max(0, plan)) : plan; return { ...r, plan, bal };
   });
-  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: f.avg, tight: e.rate > Math.max(0, f.avg), gap: v.gap, byRate: x.proj };
+  const most = Math.floor(Math.max(0, f.avg) / 1000) * 1000, tight = e.rate > Math.max(0, f.avg), fit = v.met ? Math.min(Math.ceil(v.need / 1000) * 1000, most) : most;
+  const suggest = fit > 0 && (!v.met || tight || e.rate < v.need) && (!e.rate || Math.abs(fit - e.rate) >= 5000) ? fit : null;
+  return { ...x, proj: f.proj, short: v.miss, need: v.need, later: v.later ? gapOf(e.learn, v.later) : 0, rows, avg: f.avg, tight, suggest, gap: v.gap, byRate: x.proj };
 }
-/* Geplante Monate, für die es schon Buchungen gibt */
-const plannedMonths = s => [...new Set(s.tx.map(t => t.d.slice(0, 7)))].filter(m => m <= thisMonth() && planBudget(s, m)).sort();
-/* Ein solcher Monat, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
+/* Ein Monat mit Planung und Buchungen, geplant und wirklich. Die Steuerrückstellung zählt zu den Steuern. Sie bleibt auf dem Konto und hat keine Buchung, deshalb gilt sie als zurückgelegt wie geplant. Eine Steuerzahlung braucht zuerst die Rückstellung auf, wirklich gebuchte den wirklichen Stand (taxAccount). */
 function monthVersus(s, m) {
   const x = sums(s, m), pb = planBudget(s, m), e = s.exam, p = s.plans[m.slice(0, 4)], n = +m.slice(5), of = f => s.cats.filter(f).map(c => c.id), aus = of(c => c.k === 'aus'), inv = of(c => isInvest(s, c.id)), sum = (l, g) => l.reduce((z, id) => z + g(id), 0);
   const t = taxCat(s)?.id, old = n > 1 ? planMonths(s, m.slice(0, 4))[n - 2].tax : p.tax.s, reserve = n >= p.tax.m ? p.tax.a : 0, put = paid => Math.max(0, old + reserve - Math.max(0, paid)) - old, acc = taxAccount(s, m).get(m);
   const due0 = id => pb.get(id) || 0, real0 = id => -(x.by.get(id) || 0), plan = id => due0(id) + (id === t ? put(due0('steuern')) : 0), real = id => real0(id) + (id === t && acc ? acc.bal - acc.old : 0), rate = !e ? 0 : m >= e.from && m < e.learn ? e.rate : isWork(e, m) ? e.keep : 0;
   return { inn: x.inn, spent: sum(aus, real), planned: sum(aus, plan), aside: sum(inv, real) + (e ? examPaid(s).get(m)?.a || 0 : 0), want: sum(inv, plan) + rate, reserve: t ? reserve : 0, plan: c => plan(c.id), real: c => real(c.id) };
+}
+/* Prognose gemäss Plan für die Monate ab from, für die es noch keinen ganzen Verlauf gibt: Monat -> geplante Ausgaben (samt Steuerrückstellung), Umbuchungen und was auf die Seite kann.
+   Mit Sparplan bis zum Lernbeginn wie in «Plan», ohne bis zum Ende der letzten Planung. Monate ohne Planung fehlen, statt dass etwas erfunden wird. */
+function outlook(s, from) {
+  const e = s.exam, t = taxCat(s), out = new Map(), years = Object.keys(s.plans).filter(y => hasPlan(s, y)).sort(), far = years.length ? years.at(-1) + '-12' : '', end = !e || from >= e.back ? far : shiftMonth(e.learn, -1);
+  const saved = new Map((e && from < e.learn && savePlan(s, from)?.rows || []).map(r => [r.m, r]));
+  for (let m = from; m <= end; m = shiftMonth(m, 1)) {
+    const r = saved.get(m) || (planBudget(s, m) && planRow(s, m)); if (!r) continue;
+    const by = new Map(r.by); if (t) by.set(t.id, by.get(t.id) + r.tax);
+    out.set(m, { m, inn: r.inn, spend: r.out + r.tax, move: r.move, free: r.free, by });
+  }
+  return out;
 }
 /* Zweiter Teil des Sparplans: Was nach der Anwaltsprüfung übrig bleibt, wird angelegt */
 const isInvest = (s, id) => s.cats.find(c => c.id === id)?.k === 'anlage' && id !== examCat(s)?.id;
@@ -1016,11 +1034,42 @@ function places(tx) {
 /* ---------- Übersicht seit einem Monat: wofür das Geld gebraucht wurde ----------
    Zusammengezählt aus den einzelnen Monaten, damit dieselben Zahlen wie im Rückblick herauskommen, auch mit Reisen. */
 const SINCE = '2026-07';
-function spentSince(s, from) {
-  const trips = tripInfo(s), till = dataTill(s), first = firstDay(s), by = new Map(), est = new Map(), tx = new Map(); let inn = 0, out = 0, inv = 0;
+/* Ganze Monate ab from, für die alle Buchungen da sind. Nur sie zählen für einen Schnitt. Ein Monat ohne jede Buchung ist eine Lücke im Import. */
+function wholeMonths(s, from) {
+  const till = dataTill(s), first = firstDay(s), has = new Set(s.tx.map(t => t.d.slice(0, 7))), out = [];
+  for (let m = from; m <= till.slice(0, 7); m = shiftMonth(m, 1)) if (has.has(m) && isWhole(first, till, spanOf('monat', m))) out.push(m);
+  return out;
+}
+/* Was in einem Monat üblich ist, je Kategorie: Schnitt der ganzen Monate im Referenzzeitraum ohne den Monat selbst, sonst der sechs Monate davor.
+   Reisen bleiben weg, sie fallen nicht jeden Monat an. null, solange es keinen solchen Monat gibt. */
+function usualMonth(s, key) {
+  const { from, to } = refOf(s), pick = (a, b) => wholeMonths(s, a).filter(m => m <= b && m !== key); let ms = pick(from, to);
+  if (!ms.length) ms = pick(shiftMonth(key, -6), shiftMonth(key, -1));
+  if (!ms.length) return null;
+  const trips = tripInfo(s), per = ms.map(m => sums(s, m, trips)), travel = travelCat(s);
+  return { months: ms, by: new Map(s.cats.filter(c => c.k === 'aus' && c !== travel).map(c => [c.id, per.reduce((n, x) => n - x.by.get(c.id), 0) / ms.length])) };
+}
+/* Alltag eines Monats nach Wochen, Montag bis Sonntag, am Rand des Monats kürzer. Ohne Fixkosten und Reisen, wie im Rückblick. by = Kategorie -> Betrag, tx = Buchungen */
+function weeksIn(s, m) {
+  const [a, b] = spanOf('monat', m), till = dataTill(s), trips = tripInfo(s), travel = travelCat(s), out = [], day = t => isDaily(t) && t !== travel;
+  const list = booked(s).filter(t => t.d >= a && t.d <= b && t.d <= till && day(catOf(s, t))), moves = (trips?.moves || []).filter(z => z.d >= a && z.d <= b && z.d <= till && z.c !== travel?.id);
+  for (let x = a; x <= b && x <= till; ) {
+    const y = [addDays(weekOf(x), 6), b].sort()[0], inside = z => z.d >= x && z.d <= y, tx = list.filter(inside), by = new Map();
+    for (const t of tx) { const c = catOf(s, t).id; by.set(c, (by.get(c) || 0) - t.a); }
+    for (const z of moves.filter(inside)) by.set(z.c, (by.get(z.c) || 0) - z.a);
+    out.push({ a: x, b: y, sum: [...by.values()].reduce((n, v) => n + v, 0), by, tx }); x = addDays(y, 1);
+  }
+  return out;
+}
+/* Was ein Monat mit Planung zur Steuerrückstellung beiträgt. Sie zählt zu den Ausgaben, auch ohne Buchung, und eine Steuerzahlung daraus zählt nicht nochmals. */
+const taxShift = (s, m) => { const a = planBudget(s, m) && taxCat(s) && taxAccount(s, m).get(m); return a ? a.bal - a.old : 0; };
+/* to = letzter Monat, der zählt. Ohne to bis zur letzten Buchung, auch mit einem angebrochenen Monat. */
+function spentSince(s, from, to) {
+  const trips = tripInfo(s), till = to ? spanOf('monat', to)[1] : dataTill(s), first = firstDay(s), by = new Map(), est = new Map(), tx = new Map(); let inn = 0, out = 0, inv = 0;
   for (let m = from; m <= till.slice(0, 7); m = shiftMonth(m, 1)) {
-    const x = sums(s, m, trips); inn += x.inn; out += x.out + x.shift; inv += x.inv;
+    const x = sums(s, m, trips), tax = taxShift(s, m); inn += x.inn; out += x.out + x.shift + tax; inv += x.inv;
     for (const [c, a] of x.by) by.set(c, (by.get(c) || 0) - a);
+    if (tax) by.set(taxCat(s).id, by.get(taxCat(s).id) + tax);
     for (const [c, a] of x.est) est.set(c, (est.get(c) || 0) + a);
   }
   const a = first > from + '-01' ? first : from + '-01', late = first > addDays(from + '-01', 4);
@@ -1105,7 +1154,7 @@ function doubles() {
 function readOpen() { try { const p = JSON.parse(localStorage.getItem(OPEN_KEY)); return p && typeof p.name === 'string' && (p.camt || p.csv) ? p : null; } catch { return null; } }
 function jump() {
   const last = S.tx.reduce((m, t) => t.d > m ? t.d : m, '');
-  ui.month = last ? last.slice(0, 7) : thisMonth(); ui.week = weekOf(last || today());
+  ui.month = last ? last.slice(0, 7) : thisMonth();
 }
 function save() {
   followPlans(S);

@@ -26,7 +26,7 @@ function tower(k, title, total, list, scale, to) {
   const hs = blockHeights(list, scale);
   return h('button', { type: 'button', class: 'tower', 'data-k': k, 'aria-label': `${title} ${chf(total)}: ${list.map(b => `${b.n} ${chf(b.v ?? b.a)}`).join(', ')}`, onclick: () => go(to) },
     h('span', { class: 'side' }, title), h('span', { class: 'big' }, plain(total)),
-    h('span', { class: 'stack' }, h('span', { class: 'shape' }, list.map((b, i) => h('span', { class: 'block' + (b.cls ? ' ' + b.cls : ''), style: `height:${hs[i].toFixed(1)}px${b.cls ? '' : ';background:' + tone(list.length > 1 ? i / (list.length - 1) : 1)}` }, h('span', { class: 'name' }, b.n), h('span', {}, plain(b.v ?? b.a)))))));
+    h('span', { class: 'stack' }, h('span', { class: 'shape' }, list.map((b, i) => h('span', { class: 'block' + (b.cls ? ' ' + b.cls : ''), style: `height:${hs[i].toFixed(1)}px${b.cls ? '' : ';background:' + tone(b.t ?? (list.length > 1 ? i / (list.length - 1) : 1))}` }, h('span', { class: 'name' }, b.n), h('span', {}, plain(b.v ?? b.a)))))));
 }
 /* Rechte Säule: was auf die Seite soll, wie viel davon gedeckt ist und was fehlt oder übrig bleibt */
 function asideBlocks(v) {
@@ -53,25 +53,19 @@ function viewCompareYear(v, all, top) {
       h('p', { class: 'side', 'data-k': 'vj-monat' }, `${whole < 0 ? 'Zum Sparplan fehlen' : 'Übrig sind'} ${chf(each)} pro Monat.`)))];
   return { key: 'vergleich-jahr', top, period: [x.y, n => { const to = all[at0 + n]; if (to) settle({ vy: to.y }); }], label: left < 0 ? 'Es fehlen in diesem Jahr' : 'Übrig in diesem Jahr', number: chf(Math.abs(left)), sub: `Einnahmen ${chf(x.inn)}, ${monthSpan(x.first, x.last)}`, body: split([picture, ways], rest) || [picture, ways, rest] };
 }
-/* Sparraten schlägt die App auf 10 Franken aufgerundet vor */
-const rateUp = a => Math.ceil(a / 1000) * 1000;
 /* Wege, wie der Plan aufgeht, für einen Monat oder ein Jahr. gap und left gelten für diese Zeit (unit), Sparrate und Lernbeginn immer für den ganzen Plan. */
 function planWays(v, gap, left, unit, plan) {
   const e = S.exam, saving = { tab: 'pruefung', exam: 'stand' };
   const ways = gap > 0 ? [goCard('vg-weniger', 1, twoLines('Weniger ausgeben', `${chf(gap)} ${unit}`), plan), v.later && goCard('vg-spaeter', 2, twoLines('Oder später lernen', `etwa ab ${showMonth(v.later)}`), { tab: 'pruefung', exam: 'bedarf' })]
     : [left > 0 && goCard('vg-anlegen', 1, twoLines('Übrig zum Anlegen', `${chf(left)} ${unit}`), saving)];
-  if (v.want > 0 && e.rate > rateUp(v.want)) ways.push(goCard('vg-senken', 3, twoLines('Sparrate senken möglich', `auf ${chf(rateUp(v.want))}, heute ${chf(e.rate)}`), saving));
-  if (e.rate < v.want) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate erhöhen' : 'Sparrate festlegen', `auf ${chf(rateUp(v.want))}${e.rate ? `, heute ${chf(e.rate)}` : ''}`), saving));
+  const rate = examView(S).suggest;
+  if (rate) ways.push(goCard('vg-rate', 3, twoLines(e.rate ? 'Sparrate anpassen' : 'Sparrate festlegen', `auf ${chf(rate)}${e.rate ? `, bisher ${chf(e.rate)}` : ''}`), saving));
   return ways.some(Boolean) && h('section', { 'data-k': 'wege' }, h('h2', {}, gap > 0 ? 'So geht es auf' : 'Es geht auf'), h('div', { class: 'card group' }, ways));
 }
 const monthWhole = m => isWhole(firstDay(S), dataTill(S), spanOf('monat', m));
 function viewCompare() {
-  const e = S.exam, base = { key: 'vergleich', number: 'Vergleich', word: true }, now = thisMonth(), months = plannedMonths(S);
-  if (ui.vm && months.includes(ui.vm)) return viewCompareMonth(ui.vm, months);
-  const past = months.length > 0 && h('section', { 'data-k': 'bisherige' }, h('h2', {}, 'Bisherige Monate'), h('div', { class: 'card group' }, months.slice(-12).reverse().map((m, i) => {
-    const x = monthVersus(S, m), whole = monthWhole(m), bad = x.spent > x.planned || (whole && x.aside < x.want);
-    return goCard('vm-' + m, i, [line(showMonth(m), chf(x.spent)), h('span', { class: bad ? 'warn' : 'side' }, x.spent > x.planned ? `${chf(x.spent - x.planned)} zu viel ausgegeben` : !whole ? 'Noch nicht ganz importiert' : x.aside < x.want ? `${chf(x.want - x.aside)} zu wenig zurückgelegt` : 'Im Plan')], { vm: m }); })));
-  const first = (title, text, k, label, to) => ({ ...base, sub: 'Ausgeben und auf die Seite legen', body: [h('section', {}, h('h2', {}, title), h('p', {}, text), h('div', { class: 'row' }, plainBtn(k, label, () => go(to), 'btn main'))), past] });
+  const e = S.exam, base = { key: 'vergleich', number: 'Vergleich', word: true }, now = thisMonth();
+  const first = (title, text, k, label, to) => ({ ...base, sub: 'Ausgeben und auf die Seite legen', body: [h('section', {}, h('h2', {}, title), h('p', {}, text), h('div', { class: 'row' }, plainBtn(k, label, () => go(to), 'btn main')))] });
   if (!e) return first('Noch kein Sparplan', 'Für den Vergleich braucht es deinen Sparplan.', 'vg-sparplan', 'Sparplan erstellen', { tab: 'pruefung', exam: 'stand' });
   if (now >= e.learn) return first(now < e.back ? 'Die Lernzeit läuft' : 'Die Lernzeit ist vorbei', 'Der Vergleich galt bis zum Lernbeginn.', 'vg-sparplan', 'Zum Sparplan', { tab: 'pruefung', exam: 'stand' });
   const v = versus(S);
@@ -83,17 +77,5 @@ function viewCompare() {
   return { key: 'vergleich', top, label: v.gap > 0 ? 'Es fehlen pro Monat' : 'Übrig pro Monat', number: chf(v.gap > 0 ? v.gap : left), sub: `Einnahmen im Schnitt ${chf(v.inn)}, ${monthSpan(v.first, v.last)}`, body: [
     h('section', { 'data-k': 'zwei' }, twoTowers(v, spend, aside, plan, saving),
       v.open.map(([y, n]) => h('p', { class: 'warn', style: 'margin:14px 0 0' }, `${many(n, 'Posten', 'Posten')} ${y} ohne Betrag. `, plainBtn('vg-offen-' + y, 'Ergänzen', () => go({ tab: 'planung', year: y, part: 'posten' }), 'link')))),
-    planWays(v, v.gap, left, 'pro Monat', plan), past] };
-}
-/* Ein vergangener Monat: was geplant war und was wirklich gebucht ist */
-function viewCompareMonth(m, months) {
-  const x = monthVersus(S, m), at0 = months.indexOf(m), over = x.spent - x.planned, short = x.want - x.aside, whole = monthWhole(m);
-  const side = (k, title, a, plan, bad, text) => h('div', { class: 'card pad in', 'data-k': k }, h('span', { class: 'side' }, title), h('span', { class: 'big' }, plain(a)), h('span', { class: 'side' }, `Plan ${plain(plan)}`), bad > 0 && h('span', { class: 'warn' }, `${plain(bad)} ${text}`));
-  const rows = groupSums(c => Math.max(Math.abs(x.plan(c)), Math.abs(x.real(c)))).map(g => g.n), real = new Map(groupSums(x.real).map(g => [g.n, g.a])), plan = new Map(groupSums(x.plan).map(g => [g.n, g.a]));
-  const list = rows.map(n => ({ n, a: real.get(n) || 0, p: plan.get(n) || 0 })).filter(r => r.a || r.p).sort((p, q) => (q.a - q.p) - (p.a - p.p));
-  return { key: 'vergleich-' + m, period: [showMonth(m), n => { const to = months[at0 + n]; if (to) go({ vm: to }); }], ...(short > 0 ? { label: whole ? 'Zu wenig zurückgelegt' : 'Noch zurückzulegen', number: chf(short) } : over > 0 ? { label: 'Zu viel ausgegeben', number: chf(over) } : { number: 'Im Plan', word: true }), sub: `Einnahmen ${chf(x.inn)}`, body: [
-    h('section', {}, h('div', { class: 'both' }, side('vm-aus', 'Ausgegeben', x.spent, x.planned, over, 'zu viel'), side('vm-seite', 'Auf die Seite', x.aside, x.want, short, whole ? 'zu wenig' : 'offen')),
-      !whole && h('p', { class: 'side', style: 'margin:14px 0 0' }, 'Der Monat ist noch nicht ganz importiert.'), x.reserve > 0 && h('p', { class: 'side', style: 'margin:14px 0 0' }, `In den Fixkosten sind ${chf(x.reserve)} für Steuern reserviert.`)),
-    list.length > 0 && h('section', { 'data-k': 'vm-wo' }, h('h2', {}, 'Wo es herkommt'), h('div', { class: 'card pad in rows' }, list.map(r => h('div', { 'data-k': 'vr-' + r.n }, line(r.n, [plain(r.a), h('span', { class: 'side' }, ` von ${plain(r.p)}`)]), bar(r.p ? r.a / r.p : r.a > 0 ? 1 : 0, r.a > r.p, 'Anteil des Plans'))))),
-    h('div', { class: 'row', style: 'margin-top:24px' }, plainBtn('vm-zurueck', 'Zum ganzen Plan', () => go({ vm: '' })))] };
+    planWays(v, v.gap, left, 'pro Monat', plan)] };
 }

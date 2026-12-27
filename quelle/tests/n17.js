@@ -29,9 +29,8 @@ await p.clock.setFixedTime(new Date('2027-01-05T12:00:00'));A.equal((await S(()=
 A.equal((await S(()=>{addTx(S.tx,['25','26','27','28','29','30','31'].map(x=>({d:'2026-12-'+x,t:'Migros',a:-3000})));return refMonths(S)})).length,6);
 await p.clock.setFixedTime(new Date('2026-12-25T12:00:00'));
 // Einstellung
-await S(()=>{base();save();go({tab:'monat',scope:'monat',month:'2026-11'})});let t=await body();A(/Durchschnitt aus Juli bis Oktober 2026/.test(t),t);await S(()=>go({tab:'monat',scope:'monat',month:'2026-09'}));A(/aus den anderen Monaten von Juli bis November 2026/.test(await body()));
-await S(()=>go({tab:'monat',scope:'woche',week:'2026-11-02'}));A(/aus 23 anderen Wochen von Juli bis Dezember 2026/.test(await body()),await body());
-await k('ref-link').click();await w();t=await body();A(/Referenzzeitraum/.test(t)&&/Berechnet aus 5 Monaten, Juli bis November 2026\. Dezember 2026 zählt mit/.test(t)&&/CHF\s920/.test(t),t);
+await S(()=>{base();save();go({tab:'monat',scope:'monat',month:'2026-11'})});let t=await body();A(/Schnitt aus Juli bis Oktober 2026/.test(t),t);await S(()=>go({tab:'monat',scope:'monat',month:'2026-09'}));A(/aus Juli bis November 2026 ohne diesen Monat/.test(await body()));
+await k('vm-soll').click();await w();t=await body();A(/Referenzzeitraum/.test(t)&&/Berechnet aus 5 Monaten, Juli bis November 2026\. Dezember 2026 zählt mit/.test(t)&&/CHF\s920/.test(t),t);
 await k('ref-from').selectOption('2026-08');await w();A.deepEqual(await S(()=>JSON.parse(localStorage.getItem(KEY)).ref),{from:'2026-08',to:'2026-12'});A(/4 Monaten, August bis/.test(await body()));
 await k('ref-to').selectOption('2026-07');await w(60);A(/liegt nach dem letzten/.test(await body()));A.equal(await S(()=>S.ref.to),'2026-12');await k('ref-from').selectOption('2026-07');await w();A.equal(await S(()=>S.ref),undefined);
 // Planung: eingetragene Beträge bleiben, bis man sie übernimmt

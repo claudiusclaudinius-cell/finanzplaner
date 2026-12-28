@@ -375,7 +375,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 15;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung, 13: Regeln nur für Eingänge, 14: Beginn der Planung, 15: Planung folgt dem Vorjahr
+const DATA_V = 16;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung, 13: Regeln nur für Eingänge, 14: Beginn der Planung, 15: Planung folgt dem Vorjahr, 16: Buchungen aus Bankmails
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -637,6 +637,7 @@ function pairUp(a, b) {
 /* Neu ist, was im Auszug öfter vorkommt als schon gespeichert. So bleiben zwei echte, gleiche Käufe am selben Tag erhalten.
    doubt: gleiches Datum und gleicher Betrag, aber anderer Text, zum Beispiel derselbe Zeitraum einmal als XML und einmal als CSV. */
 function onlyNew(existing, incoming) {
+  existing = existing.filter(t => !fromMail(t));           // Buchungen aus Mails gleicht danach settleMail ab
   const have = new Map(), rest = []; let known = 0;
   for (const t of existing) { const k = txKey(t); if (!have.has(k)) have.set(k, []); have.get(k).push(t); }
   for (const t of incoming) if (have.get(txKey(t))?.pop()) known++; else rest.push(t);
@@ -647,7 +648,7 @@ function onlyNew(existing, incoming) {
    Ein Auszug, der mitten im Tag endet, betrifft nur einen Tag. Deshalb zählt es erst ab zwei Tagen als doppelt. */
 function findDoubles(s, okay = []) {
   const by = new Map(), sets = new Map();
-  for (const t of s.tx) { const k = t.d + '|' + t.a; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+  for (const t of s.tx) if (!fromMail(t)) { const k = t.d + '|' + t.a; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
   for (const g of by.values()) {
     const ids = [...new Set(g.map(t => t.i))].sort();
     for (let x = 0; x < ids.length; x++) for (let y = x + 1; y < ids.length; y++) {
@@ -659,17 +660,78 @@ function findDoubles(s, okay = []) {
   }
   return [...sets].filter(([, p]) => new Set(p.map(z => z.old.d)).size > 1).map(([k, pairs]) => ({ k, pairs }));
 }
+/* Kategorie von Hand, Reise und Mail gehen auf die behaltene Buchung über */
+function handOver(s, drop, keep) {
+  if (drop.c && !keep.c) keep.c = drop.c;
+  if (drop.m && !keep.m) keep.m = drop.m;
+  for (const t of s.trips) if (drop.id in t.tx) { t.tx[keep.id] ??= t.tx[drop.id]; delete t.tx[drop.id]; }
+}
 /* Behalten wird der grössere Import. Eine von Hand gewählte Kategorie geht auf die behaltene Buchung über. */
 function dropDoubles(s, sets) {
   const n = new Map(), gone = new Set(); for (const t of s.tx) n.set(t.i, (n.get(t.i) || 0) + 1);
   for (const { pairs } of sets) for (const { old, neu } of pairs) {
     if (gone.has(old) || gone.has(neu)) continue;
     const [keep, drop] = n.get(neu.i) > n.get(old.i) ? [neu, old] : [old, neu];
-    if (drop.c && !keep.c) keep.c = drop.c;
-    for (const t of s.trips) if (drop.id in t.tx) { t.tx[keep.id] ??= t.tx[drop.id]; delete t.tx[drop.id]; }
-    gone.add(drop);
+    handOver(s, drop, keep); gone.add(drop);
   }
   s.tx = s.tx.filter(t => !gone.has(t)); return gone.size;
+}
+
+/* ---------- Buchungen aus Bankmails ----------
+   m = Kennung der Mail, i = 'mail': bisher nur aus der Mail bekannt, 'mail-ok': fehlt im Auszug und wurde bewusst behalten.
+   Der Kontoauszug geht vor: Steht die Buchung darin, übernimmt sie die Kennung, und die Buchung aus der Mail fällt weg. So zählt jede Mail genau einmal, egal was zuerst da ist. */
+const fromMail = t => t.i === 'mail' || t.i === 'mail-ok';
+const mailTx = ({ d, t, a, m }) => ({ id: 'mail|' + m, d, t, a, i: 'mail', m });
+/* Nur der bekannte Aufbau wird gelesen. Alles andere ergibt null und wird als «nicht erkannt» gezeigt statt geraten. */
+function readMail(text) {
+  const lines = String(text).replace(/[*\r]/g, '').split('\n').map(tidy), all = lines.join('\n');
+  const one = re => { const l = [...all.matchAll(re)]; return l.length === 1 ? l[0][1] : null; };
+  const flow = all.replace(/\n/g, ' '), out = /wurde am [\d.]+ eine Belastung ausgelöst/.test(flow), inn = /ist am [\d.]+ eine Gutschrift eingetroffen/.test(flow);
+  if (out === inn) return null;
+  const d = parseDate(one(/^Buchungsdatum: *(\S+)$/gm)), a = parseAmount(one(/^Betrag: *([\d.,'’]+) CHF$/gm)), from = lines.indexOf('Buchung:');
+  if (!d || !a || a < 0 || from < 0) return null;
+  const end = lines.findIndex((l, i) => i > from && /^Freundliche Grüsse/.test(l)), body = lines.slice(from + 1, end < 0 ? undefined : end).filter(Boolean);
+  if (body.at(-1) === 'Keine') body.pop();                 // leere Mitteilung
+  const t = tidy(body.filter(l => !/^-[\s,]*$/.test(l)).join(' ')).replace(/ ,/g, ',');      // «- ,»: Gegenpartei ohne Name und Ort
+  return t ? { d, t, a: out ? -a : a } : null;
+}
+/* Zeitpunkt des Einkaufs, wie ihn Kartenzahlungen im Text nennen */
+function stampOf(t) { const x = /(?<!\d)(\d\d?)\.(\d\d?)\.(\d{4}),? *(\d\d?):(\d\d)/.exec(t); return x && x.slice(1).map(Number).join('.'); }
+/* Wie gut eine Buchung aus dem Auszug zu einer Mail passt, 0 = gar nicht */
+function mailFit(mail, t) {
+  const gap = Math.abs(dayGap(mail.d, t.d)); if (mail.a !== t.a || gap > 7) return 0;
+  const p = stampOf(mail.t), q = stampOf(t.t), like = likeness(mail.t, t.t);
+  if (p && q) return p === q ? 4 + like : 0;
+  return gap === 0 ? 2 + like : gap <= 4 && like >= 0.75 ? 1 + like - gap / 10 : 0;
+}
+/* Buchungen aus Mails mit denen aus dem Auszug zusammenführen. Ergibt, wie viele der Auszug bestätigt hat. */
+function settleMail(s) {
+  if (!s.tx.some(t => t.m)) return 0;
+  const gone = new Set(), owner = new Map(); let n = 0;
+  for (const t of [...s.tx].sort((x, y) => fromMail(x) - fromMail(y))) {       // dieselbe Mail auf zwei Geräten verarbeitet
+    if (!t.m) continue;
+    const o = owner.get(t.m); if (!o) { owner.set(t.m, t); continue; }
+    if (fromMail(t)) { handOver(s, t, o); gone.add(t); } else delete t.m;
+  }
+  const by = new Map(); for (const t of s.tx) if (fromMail(t) && !gone.has(t)) by.set(t.a, [...by.get(t.a) || [], t]);
+  const all = s.tx.flatMap(t => fromMail(t) || t.m ? [] : (by.get(t.a) || []).map(mail => ({ mail, t, fit: mailFit(mail, t) }))).filter(x => x.fit)
+    .sort((x, y) => y.fit - x.fit || (x.mail.id < y.mail.id ? -1 : x.mail.id > y.mail.id ? 1 : x.t.id < y.t.id ? -1 : 1));
+  for (const { mail, t } of all) if (!gone.has(mail) && !t.m) { handOver(s, mail, t); gone.add(mail); n++; }
+  if (gone.size) s.tx = s.tx.filter(t => !gone.has(t));
+  return n;
+}
+/* Aus einer Mail, aber nicht im Auszug, obwohl er diesen Tag abdeckt. Buchungen am Rand eines Auszugs können später noch kommen. */
+function unconfirmed(s) {
+  const list = s.tx.filter(t => t.i === 'mail'); if (!list.length) return [];
+  const span = new Map(); for (const t of s.tx) if (!fromMail(t)) { const x = span.get(t.i) || [t.d, t.d]; span.set(t.i, [t.d < x[0] ? t.d : x[0], t.d > x[1] ? t.d : x[1]]); }
+  return list.filter(t => [...span.values()].some(([a, b]) => a <= t.d && dayGap(t.d, b) > 4));
+}
+/* Import rückgängig: Was auch aus einer Mail bekannt ist, bleibt als Buchung aus der Mail. */
+function undoImport(s, id) {
+  const back = [];
+  for (const t of s.tx) if (t.i === id && t.m) { const b = mailTx(t); handOver(s, t, b); back.push(b); }
+  const n = s.tx.filter(t => t.i === id).length - back.length;
+  s.tx = [...s.tx.filter(t => t.i !== id), ...back]; s.imports = s.imports.filter(z => z.id !== id); return n;
 }
 
 /* ---------- Kategorien ---------- */
@@ -710,6 +772,7 @@ const ruleKey = r => r.w + (r.d ? '|' + r.d : '');
 /* Reihenfolge: von Hand gewählt, eigene Regeln, bekannte Namen, Regeln von Claude (ki), dann das Verzeichnis und zuletzt, ob die Zahlung privat aussieht. Was weiter hinten steht, füllt nur Lücken und überschreibt nie etwas. */
 function ruleOf(s, t, get) {
   const low = t.t.toLowerCase(), best = list => list.filter(r => get(r.c)).sort((a, b) => b.w.length - a.w.length || (b.d ? 1 : 0) - (a.d ? 1 : 0))[0], own = ki => best(s.rules.filter(r => !!r.ki === ki && (!r.d || t.a > 0) && hasWord(low, r.w)));
+  if (personOf(t.t)?.phone) return own(false);             // mit Telefonnummer ist es eine Person, auch wenn sie wie ein Laden heisst
   const known = knownWords(low);
   return own(false) || (t.a > 0 && best(known.filter(x => x.c === 'lohn'))) || best(t.a > 0 ? known : known.filter(x => x.c !== 'lohn')) || own(true) || (t.a < 0 && best([{ w: '', c: dirCat(t.t) }]));
 }
@@ -1497,8 +1560,10 @@ function todos(s, x = s.exam && examStatus(s)) {
   if (rate > 0 && x.paid < rate) out.push({ k: 'rate', a: rate - x.paid, part: x.paid > 0 });
   const n = s.tx.filter(t => t.d >= SINCE + '-01' && partsOf(s, t).some(z => catOf(s, z).id === OPEN)).length;
   if (n) out.push({ k: 'offen', n });
-  const last = s.imports.reduce((m, i) => i.at > m && i.at <= today() ? i.at : m, till), old = last ? dayGap(last, today()) : 0;
-  if (old >= STALE) out.push({ k: 'import', n: old });
+  /* Kommen Buchungen aus Mails, dient der Auszug nur noch der Kontrolle: einmal im Monat genügt. */
+  const mails = s.tx.some(t => t.m), base = mails ? s.tx.reduce((m, t) => !fromMail(t) && t.d > m && t.d <= today() ? t.d : m, '') : till;
+  const last = s.imports.reduce((m, i) => i.at > m && i.at <= today() ? i.at : m, base), old = last ? dayGap(last, today()) : 0;
+  if (old >= (mails ? 31 : STALE)) out.push({ k: 'import', n: old });
   return out;
 }
 /* Die nächsten Rechnungen, die nur ein- oder zweimal im Jahr kommen. Was diesen Monat schon gebucht ist, fällt weg. */
@@ -1526,7 +1591,7 @@ function checkState(o) {
   const exam = readExam(o.exam), trips = readTrips(o.trips), home = Object.fromEntries(Object.entries(o.home || {}).filter(([, on]) => typeof on === 'boolean'));
   const isMonth = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m), r = o.ref, span = r && isMonth(r.from) && isMonth(r.to) && r.from <= r.to && gapOf(r.from, r.to) < REF_MAX && (r.from !== REF.from || r.to !== REF.to) ? { from: r.from, to: r.to } : null;
   const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
-  const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
+  const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t), ...(/^[0-9a-f]{32}$/.test(t.m) ? { m: t.m } : {}) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
   const cats = cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v));
   const start = { exam }; setBegin(start, o.v < 14 ? BEGIN : isMonth(o.begin) ? o.begin : ''); if (o.v >= 14 && exam) exam.from = o.exam.from;      // nur beim Umstieg geht der Sparstart mit
@@ -1672,14 +1737,18 @@ function findDir(text) {
 const BUSINESS = new RegExp(flat('immobil|verwaltung|treuhand|liegenschaft|versicherung|vorsorge|kasse|bank|kanzlei|advokat|anwalt|anwält|notar|praxis|institut|universit|schule|steuer|konto|sparen|depot|invest|lohn|salär|gehalt|honorar|miete|mietzins|kaution|stipendi|rente|zins|dividend|\\.(ch|com|org|net)(?![a-z])|(^|[^a-z])(amt|3a)(?![a-z])'));
 const TWINT = /(^|[^\p{L}])twint(?!\p{L})/iu, STANDING = /(^|[^\p{L}])dauerauftrag(?!\p{L})/iu, PARTICLE = wordSet('de da di do dos du del della la le van von der den ten ter el al');
 const PRIVATE_IN = 50000;                                 // grössere Eingänge ohne TWINT bleiben Einnahmen, zum Beispiel Lohn von einer Arbeitgeberin mit Personennamen
-const personHits = new Map();
+const personHits = new Map(), phoneKey = s => '+' + s.replace(/\D/g, '').replace(/^00/, '');
 /* { w: Name oder Nummer, wie sie im Text steht, k: Vergleichsform, twint, named: enthält einen bekannten Vornamen, standing } oder null, wenn der Text nicht privat aussieht */
 function personOf(text) {
   let p = personHits.get(text); if (p !== undefined) return p;
   if (personHits.size > 30000) personHits.clear();
   personHits.set(text, p = findPerson(text)); return p;
 }
+/* So nennt Raiffeisen Zahlungen zwischen Personen: «Zahlung TWINT, Name, +41…» und «Gutschrift TWINT Name, +41…». Beim Senden steht der Name aus den eigenen Kontakten, beim Empfangen jener bei der Bank. Gleich ist nur die Nummer, deshalb gilt sie als Kennung und als Text der Regel. */
+const TWINT_PHONE = /(?:^|[^\p{L}])twint\s*,?\s*(.*?)\s*,\s*((?:\+|00)\d[\d ]{7,}\d)(?!\d)/iu;
 function findPerson(text) {
+  const m = TWINT_PHONE.exec(text);
+  if (m) { const w = tidy(m[2]), n = tidy(m[1]); return { w, n: n || w, k: phoneKey(w), phone: w, twint: true, standing: false, named: false }; }
   const twint = TWINT.test(text), low = flat(text.toLowerCase()), full = merchantName(text);
   if (BILL.test(text) || BUSINESS.test(low) || (CARD.test(text) && !twint)) return null;
   const j = judge(text, full), phone = /(?:\+|00)\d{2}[\s\d]{8,}\d|(?<!\d)07\d[\s/.]?\d{3}[\s.]?\d{2}[\s.]?\d{2}(?!\d)/.exec(text)?.[0] || '';
@@ -1703,27 +1772,34 @@ function isPrivate(t) {
 }
 /* Alle Personen mit ihren Buchungen, grösste Beträge zuerst. rules = Texte, die eine Regel braucht, damit sie alle Schreibweisen trifft */
 function people(s) {
-  const by = new Map();
+  const by = new Map(), phones = new Map(), nameKey = n => { const l = tokens(n); return l.length > 1 ? l.sort().join(' ') : ''; };
+  /* Voller Name, der zu genau einer Nummer gehört: Buchungen ohne Nummer kommen zur selben Person */
+  for (const t of s.tx) { const p = personOf(t.t), k = p?.phone && nameKey(p.n); if (k) phones.set(k, phones.has(k) && phones.get(k) !== p.k ? '' : p.k); }
   for (const t of s.tx) {
     const p = personOf(t.t); if (!p || !p.k) continue;
-    const low = t.t.toLowerCase(); if (knownWords(low).some(x => x.c !== 'lohn' || t.a > 0)) continue;
-    const o = by.get(p.k) || { k: p.k, n: p.n, rules: new Set(), tx: [], cats: new Set(), inCats: new Set(), sum: 0, gross: 0 };
-    o.rules.add(p.w.toLowerCase()); o.tx.push(t); for (const z of partsOf(s, t)) (t.a > 0 ? o.inCats : o.cats).add(catOf(s, z).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(p.k, o);
+    const low = t.t.toLowerCase(); if (!p.phone && knownWords(low).some(x => x.c !== 'lohn' || t.a > 0)) continue;
+    const key = !p.phone && phones.get(p.k) || p.k, o = by.get(key) || { k: key, n: p.n, rules: new Set(), names: new Set(), called: ['', ''], tx: [], cats: new Set(), inCats: new Set(), sum: 0, gross: 0 };
+    o.rules.add(p.w.toLowerCase()); o.tx.push(t); for (const z of partsOf(s, t)) (t.a > 0 ? o.inCats : o.cats).add(catOf(s, z).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(key, o);
+    if (p.phone && p.n !== p.w) { o.called[t.a > 0 ? 1 : 0] = p.n; if (nameKey(p.n)) o.names.add(p.n.toLowerCase()); }
   }
+  /* «Mama (Anna Muster)»: zuerst der eigene Kontaktname, dahinter jener bei der Bank */
+  for (const o of by.values()) { const [own, bank] = o.called; if (own || bank) o.n = own && bank && nameKey(own) !== nameKey(bank) ? `${own} (${bank})` : own || bank; }
   return [...by.values()].sort((a, b) => b.gross - a.gross || a.k.localeCompare(b.k));
 }
+/* Auch Regeln, die vor der Nummer mit dem Namen gespeichert wurden */
+const isTheirs = (o, r) => o.rules.has(r.w) || o.names.has(r.w);
 /* Gilt für alle Buchungen der Person, auch künftige. Zurück auf «Privat & TWINT» heisst: keine Regel mehr. */
 function setPerson(s, o, c, l) {
-  s.rules = s.rules.filter(r => r.d || !o.rules.has(r.w));
+  s.rules = s.rules.filter(r => r.d || !isTheirs(o, r));
   if (l || c !== ownCat(s.cats, 'privat')?.id) for (const w of o.rules) s.rules.push(l ? cleanRule(s.cats, { w, c: '', s: l }) : { w, c });
 }
 /* Eigene Zuordnung für das, was die Person dir überweist. Ohne c gilt wieder dasselbe wie für Zahlungen an sie. */
 function setPersonIn(s, o, c) {
-  s.rules = s.rules.filter(r => !r.d || !o.rules.has(r.w));
+  s.rules = s.rules.filter(r => !r.d || !isTheirs(o, r));
   if (c) for (const w of o.rules) s.rules.push({ w, c, d: 'in' });
 }
 const IN_KINDS = ['ein', 'aus', 'anlage', 'neutral'];     // bei Eingängen stehen Lohn und übrige Einnahmen zuerst
-const personShares = (s, o) => s.rules.find(r => r.s && o.rules.has(r.w))?.s;
+const personShares = (s, o) => s.rules.find(r => r.s && isTheirs(o, r))?.s;
 const shareText = l => [...l].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${n} % ${catName(c)}`).join(', ');
 /* Aufteilung in Prozent. ui.mix = { k: Person, l: [[Kategorie, Prozent], ...] } ist der Entwurf bis zum Speichern. Bei zwei Kategorien ergibt sich die zweite Zahl von selbst. */
 const mixCats = () => catGroups(['aus'], c => c.id !== OPEN).map(g => ({ n: g.n, list: g.list.map(([c]) => [c.id, c.top && g.list.length > 1 ? c.n + ' allgemein' : c.n]) }));
@@ -1759,7 +1835,7 @@ function personText(o) {
   return !out || !inn ? out || inn : alike ? out : `${out}, Eingänge: ${inn}`;
 }
 function personBody(o) {
-  const l = personShares(S, o), only = set => set.size === 1 ? [...set][0] : '', base = S.rules.some(r => !r.d && !r.ki && o.rules.has(r.w)), extra = S.rules.some(r => r.d && o.rules.has(r.w)), pays = o.cats.size > 0 || base, gets = o.inCats.size > 0 || extra, one = l ? '' : only(o.cats.size ? o.cats : o.inCats);
+  const l = personShares(S, o), only = set => set.size === 1 ? [...set][0] : '', base = S.rules.some(r => !r.d && !r.ki && isTheirs(o, r)), extra = S.rules.some(r => r.d && isTheirs(o, r)), pays = o.cats.size > 0 || base, gets = o.inCats.size > 0 || extra, one = l ? '' : only(o.cats.size ? o.cats : o.inCats);
   const done = text => { ui.shut = ui.open; ui.open = ''; return { k: 'personen', text }; };
   if (ui.mix?.k === o.k) return mixForm(o);
   return [pays && [gets && h('h3', {}, 'Zahlungen an die Person'), catPick('pc-' + o.k, one, ['aus', 'ein', 'anlage', 'neutral'], v => commit('pc-' + o.k, () => { setPerson(S, o, v); return done(`«${o.n}» gehört zu «${catName(v)}»`); })), h('div', {}, status('pc-' + o.k)), h('div', { class: 'row' }, plainBtn('px-' + o.k, l ? 'Aufteilung ändern' : 'Auf mehrere aufteilen', () => startMix(o, one)))],
@@ -2579,7 +2655,7 @@ function render() {
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
       demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'start' }); }))),
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
-      doubleCard(),
+      doubleCard(), mailCard(), typeof postHint === 'function' && postHint(),
       !ui.pre && ui.later && !demo && h('div', { class: 'card pad', 'data-k': 'spaeter', style: 'margin-bottom:24px' }, h('p', {}, `Dein Auszug «${ui.later.name}» ist noch nicht gespeichert.`), h('div', { class: 'row' }, plainBtn('spaeter-ja', 'Prüfen und speichern', () => go({ pre: ui.later }), 'btn main'), plainBtn('spaeter-nein', 'Verwerfen', () => { dropOpen(); render(); }))),
       !need && !ui.pre && (ui.err?.k === 'import' || ui.done?.k === 'import') && h('div', { 'data-k': 'import-st', style: 'margin-bottom:24px' }, status('import')),
       tab === 'plan' && !need && !ui.pre && segments('bereich', ui.tab, AREAS, id => go({ tab: id })), v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
@@ -2627,13 +2703,14 @@ function readPre(p) {
 /* Buchungen speichern. Erst wenn sie sicher im Speicher liegen, meldet die App Erfolg. */
 function takeImport(p, { res, fresh, known, doubt, dates }) {
   const id = uid(), before = S.tx.length, sum = f => exact(res.tx.reduce((s, t) => s + f(t.a), 0));
-  addTx(S.tx, fresh.map(t => ({ ...t, i: id })));
+  addTx(S.tx, fresh.map(t => ({ ...t, i: id }))); const all = S.tx.slice(0, before);
   S.imports.push({ id, n: p.name, at: today() });
-  if (!save()) { S.tx.length = before; S.imports.pop(); throw new Error('Der Browser konnte den Auszug nicht speichern. Er ist nicht übernommen.'); }
+  const keep = JSON.stringify([all, S.trips]), checked = settleMail(S);
+  if (!save()) { [S.tx, S.trips] = JSON.parse(keep); S.imports.pop(); throw new Error('Der Browser konnte den Auszug nicht speichern. Er ist nicht übernommen.'); }
   navigator.storage?.persist?.().catch(() => {});
   if (p.both) okayPairs(doubt.map(z => [z.old.i, id].sort().join(' ')));       // bewusst gespeichert, also nicht nochmals nachfragen
   dropOpen(); jump();
-  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}.${res.balance ? ' Der Schlusssaldo stimmt.' : ` ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, Eingänge ${sum(a => Math.max(a, 0))}, Ausgänge ${sum(a => Math.max(-a, 0))}.`}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''}` });
+  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}.${checked ? ` ${checked === 1 ? 'Eine war' : checked + ' waren'} schon aus einer Mail erfasst und geprüft.` : ''}${res.balance ? ' Der Schlusssaldo stimmt.' : ` ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, Eingänge ${sum(a => Math.max(a, 0))}, Ausgänge ${sum(a => Math.max(-a, 0))}.`}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''}` });
   afterImport?.();
   return null;
 }
@@ -2646,6 +2723,14 @@ function doubleCard() {
     ui.showDoubles && h('div', { 'data-k': 'doppelte-liste' }, h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(old.d)}, ${exact(old.a, true)}`), h('p', { class: 'side any' }, old.t || 'Ohne Text'), h('p', { class: 'side any' }, neu.t || 'Ohne Text')))), list.length > 10 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${list.length - 10} weitere`)),
     h('div', { class: 'row' }, plainBtn('doppelte-weg', 'Doppelte entfernen', () => { const n = dropDoubles(S, sets); if (save()) ui.note = `${many(n, 'doppelte Buchung', 'doppelte Buchungen')} entfernt.`; settle({ showDoubles: false }); }, 'btn main'),
       !ui.showDoubles && plainBtn('doppelte-zeigen', 'Ansehen', () => settle({ showDoubles: true })), plainBtn('doppelte-nein', 'Sind nicht doppelt', () => { okayPairs(sets.map(x => x.k)); settle({ showDoubles: false }); })));
+}
+/* Kontrolle: Buchungen aus Mails, die der Auszug nicht kennt */
+function mailCard() {
+  const list = ui.pre || demo ? [] : unconfirmed(S); if (!list.length) return null;
+  const end = f => { f(); if (save()) ui.note = ''; settle({}); };
+  return h('div', { class: 'card pad', 'data-k': 'mail-offen', style: 'margin-bottom:24px' }, h('p', {}, list.length === 1 ? 'Eine Buchung aus einer Bankmail steht nicht im Kontoauszug.' : `${list.length} Buchungen aus Bankmails stehen nicht im Kontoauszug.`),
+    h('div', { class: 'list' }, list.slice(0, 10).map(t => h('div', { class: 'card pad' }, h('p', {}, `${showDate(t.d)}, ${exact(t.a, true)}`), h('p', { class: 'side any' }, t.t)))), list.length > 10 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${list.length - 10} weitere`),
+    h('div', { class: 'row' }, plainBtn('mail-behalten', 'Behalten', () => end(() => { for (const t of list) t.i = 'mail-ok'; }), 'btn main'), plainBtn('mail-weg', 'Entfernen', () => end(() => { S.tx = S.tx.filter(t => !list.includes(t)); }))));
 }
 function viewPreview() {
   const p = ui.pre, { c, ready, res, fresh, known, doubt, dates } = readPre(p);
@@ -2743,7 +2828,7 @@ function days(list, worth) {
 }
 function txCard(t, i, date, a = t.a) {
   const c = catOf(S, t), shares = sharesOf(S, t), auto = t.c && sharesOf(S, { ...t, c: '' });
-  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + (shares ? shareText(shares) : c.n) + (a !== t.a ? ` · Teil von ${exact(t.a, true)}` : '') + (byClaude(S, t) ? ' · von Claude' : ''))], () => {
+  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + (shares ? shareText(shares) : c.n) + (a !== t.a ? ` · Teil von ${exact(t.a, true)}` : '') + (byClaude(S, t) ? ' · von Claude' : '') + (fromMail(t) ? ' · aus Mail' : ''))], () => {
     const only = t.a > 0 && (c.k === 'ein' || !!personOf(t.t)), ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && (!only || x.a > 0) && hasWord(x.t.toLowerCase(), w)).length : 0;
     return [h('p', { class: 'any' }, t.t || 'Ohne Text'), shares && pairs(partsOf(S, t).map(z => [catOf(S, z).n, exact(z.a, true)])), h('h3', {}, shares ? 'Nur diese Buchung ändern' : 'Kategorie'), catPick('tc-' + t.id, shares ? '' : c.id, t.a > 0 ? IN_KINDS : ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)), auto && !ask && plainBtn('ta-' + t.id, `Wieder aufteilen: ${shareText(auto)}`, () => commit('tc-' + t.id, () => { delete t.c; }), 'link'),
       ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle ${only ? 'Eingänge' : 'Buchungen'}, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
@@ -2993,11 +3078,12 @@ function viewSettings() {
         return restore(n);
       }))),
     typeof syncCard === 'function' && syncCard(),
+    typeof postCard === 'function' && postCard(),
     peopleSetting(),
     typeof claudeSetting === 'function' && claudeSetting(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;
-      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
+      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { const n = undoImport(S, x.id); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
     })), h('div', {}, status('importe'))),
     catSettings(),
     h('section', { 'data-k': 'kat-neu' }, h('h2', {}, 'Neue Kategorie'), h('div', { class: 'card pad' }, h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { 'data-k': 'cat-neu', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('cat-neu')), chips('nk', ui.newKind, Object.entries(kinds), v => settle({ newKind: v })),
@@ -3159,7 +3245,7 @@ const readRemote = text => {
   return flatten(checkState(o));
 };
 function takeState(m) {
-  S = checkState(unflatten(m)); const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); lastRaw = raw;
+  S = checkState(unflatten(m)); settleMail(S); const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); lastRaw = raw;
   if (ui.ask && !S.tx.some(t => t.id === ui.ask.id)) ui.ask = null;
 }
 /* Holen, zusammenführen, hochladen. Der Server nimmt nur an, was auf seinem neusten Stand aufbaut, sonst beginnt die Runde neu. */
@@ -3189,6 +3275,7 @@ function syncNow() {
   return syncInfo.busy = (async () => {
     try { await (navigator.locks ? navigator.locks.request(SYNC_KEY, syncRound) : syncRound()); syncInfo.err = ''; }
     catch (e) { syncInfo.err = e.message; }
+    if (!syncInfo.err) try { await postRound(); } catch (e) { postInfo.err = e.message; }
     syncInfo.busy = null; render();
   })();
 }
@@ -3237,6 +3324,82 @@ function syncCard() {
         const k = await keysOf(c.pw); await rpc('delete', { p_id: k.id, p_token: k.token }); setCfg(null); ui.open = '';
       }))])),
     h('div', { class: 'row' }, action('sync-jetzt', 'Jetzt abgleichen', async () => { await syncNow(); if (syncInfo.err) throw new Fail('sync-jetzt', syncInfo.err); return 'Abgeglichen'; })));
+}
+/* ---------- Buchungen aus Bankmails ----------
+   Ein kleines Skript im eigenen Google-Konto verschlüsselt neue Bankmails und legt sie in ein Postfach auf dem Abgleich-Server. Die App holt sie, entschlüsselt sie hier und leert das Postfach.
+   Die Schlüssel des Skripts sind aus dem Abgleich-Passwort abgeleitet. Das Passwort lässt sich daraus nicht zurückrechnen, und die Schlüssel öffnen nur die Mails, nicht den Abgleich. */
+const SCRIPT = "/* Finanzplaner: Bankmails an die App weitergeben\n   Dieses Skript läuft in deinem Google-Konto. Es sucht Mails von Raiffeisen, verschlüsselt sie und legt sie für deine App ab.\n   Es ändert, löscht und versendet keine Mails. Lesen kann die abgelegten Mails nur deine App.\n   Gib diesen Text niemandem weiter, er enthält deine Schlüssel. */\nconst ABSENDER = 'noreply@ebanking.raiffeisen.ch';\nconst FACH = '%FACH%', ZUGRIFF = '%ZUGRIFF%', DATEN = '%DATEN%', PRUEFUNG = '%PRUEFUNG%';\nconst SERVER = '%SERVER%', SERVERSCHLUESSEL = '%SERVERSCHLUESSEL%';\n\n/* Einmal von Hand ausführen. Danach läuft «holen» von selbst alle 30 Minuten. */\nfunction einrichten() {\n  for (const t of ScriptApp.getProjectTriggers()) ScriptApp.deleteTrigger(t);\n  PropertiesService.getScriptProperties().deleteAllProperties();\n  ScriptApp.newTrigger('holen').timeBased().everyMinutes(30).create();\n  holen();\n}\n\nfunction holen() {\n  const lock = LockService.getScriptLock();\n  if (!lock.tryLock(1000)) return;\n  try {\n    const store = PropertiesService.getScriptProperties(), now = Date.now(), last = Number(store.getProperty('zuletzt')) || 0;\n    const days = Math.min(60, Math.ceil((now - last) / 864e5) + 3), done = JSON.parse(store.getProperty('gesendet') || '[]'), neu = [];\n    for (const thread of GmailApp.search(`from:${ABSENDER} newer_than:${days}d`, 0, 200)) for (const mail of thread.getMessages()) {\n      if (!mail.getFrom().toLowerCase().includes(ABSENDER) || now - mail.getDate().getTime() > days * 864e5 || done.includes(mail.getId())) continue;\n      neu.push(mail);\n    }\n    neu.sort((a, b) => a.getDate() - b.getDate());\n    let i = 0;\n    do {                                                   // auch ohne neue Mails einmal melden, damit die App sieht, dass das Skript läuft\n      const part = neu.slice(i, i + 50);\n      if (!senden(part.map(packen))) return;\n      done.push(...part.map(m => m.getId())); store.setProperty('gesendet', JSON.stringify(done.slice(-400)));\n      i += 50;\n    } while (i < neu.length);\n    store.setProperty('zuletzt', String(now));\n    console.log(neu.length + ' neue Mails abgelegt');\n  } finally { lock.releaseLock(); }\n}\n\nfunction senden(items) {\n  let r;\n  try { r = UrlFetchApp.fetch(SERVER + '/rest/v1/rpc/finanzplaner_post_put', { method: 'post', contentType: 'application/json', headers: { apikey: SERVERSCHLUESSEL }, payload: JSON.stringify({ p_box: FACH, p_write: ZUGRIFF, p_items: items }), muteHttpExceptions: true }); }\n  catch (e) { console.log('Keine Verbindung, nächster Versuch in 30 Minuten'); return false; }\n  if (r.getResponseCode() !== 200) { console.log('Der Server antwortet nicht, nächster Versuch in 30 Minuten'); return false; }\n  const o = JSON.parse(r.getContentText());\n  if (o.full) { console.log('Das Postfach ist voll. Bitte die App öffnen.'); return false; }\n  if (!o.ok) throw new Error('Die App hat dieses Postfach geschlossen. Lösche dieses Skript oder richte es in der App neu ein.');\n  return true;\n}\n\n/* Nur der Teil mit der Buchung, ohne Anrede und Fusszeile */\nfunction packen(mail) {\n  const body = mail.getPlainBody(), a = body.indexOf('Auf Ihrem'), b = body.indexOf('Freundliche Gr', Math.max(a, 0));\n  const id = hex(hmac(bytes('mail|' + mail.getId()), PRUEFUNG)).slice(0, 32);\n  return { id, data: verschluesseln(id, JSON.stringify({ t: body.slice(Math.max(a, 0), b < 0 ? undefined : b).slice(0, 4000), s: mail.getSubject().slice(0, 200), at: mail.getDate().toISOString() })) };\n}\n\n/* Google bietet hier kein AES. Deshalb: Schlüsselstrom aus HMAC-SHA256 mit einmaliger Zufallskennung und Zähler, danach eine Prüfsumme über alles. */\nfunction verschluesseln(id, text) {\n  const nonce = Utilities.getUuid(), plain = bytes(text), out = [];\n  for (let i = 0; i < plain.length; i += 32) {\n    const stream = hmac(bytes(nonce + '|' + i / 32), DATEN);\n    for (let j = 0; j < 32 && i + j < plain.length; j++) { const x = (plain[i + j] ^ stream[j]) & 255; out.push(x > 127 ? x - 256 : x); }\n  }\n  const data = nonce + '.' + Utilities.base64Encode(out);\n  return data + '.' + Utilities.base64Encode(hmac(bytes(id + '.' + data), PRUEFUNG));\n}\nfunction hmac(value, key) { return Utilities.computeHmacSha256Signature(value, key.match(/../g).map(h => { const x = parseInt(h, 16); return x > 127 ? x - 256 : x; })); }\nfunction bytes(s) { return Utilities.newBlob(s).getBytes(); }\nfunction hex(b) { return b.map(x => (x & 255).toString(16).padStart(2, '0')).join(''); }\n";
+let postInfo = { open: null, seen: '', bad: [], err: '' };
+async function postKeys(pw) {
+  const enc = new TextEncoder(), root = await crypto.subtle.importKey('raw', enc.encode(pw), 'HKDF', false, ['deriveBits']);
+  const bits = async (info, n) => hex(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('finanzplaner-post-1'), info: enc.encode(info) }, root, n));
+  return { box: await bits('kennung', 128), write: await bits('zugriff', 256), data: await bits('daten', 256), mac: await bits('pruefung', 256) };
+}
+async function openMail(k, { id, data }) {
+  const enc = new TextEncoder(), raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), hmacKey = (h, use) => crypto.subtle.importKey('raw', Uint8Array.from(h.match(/../g), x => parseInt(x, 16)), { name: 'HMAC', hash: 'SHA-256' }, false, [use]);
+  const [nonce, ct, tag] = data.split('.');
+  if (!await crypto.subtle.verify('HMAC', await hmacKey(k.mac, 'verify'), raw(tag), enc.encode(`${id}.${nonce}.${ct}`))) throw new Error('Prüfsumme falsch');
+  const out = raw(ct), key = await hmacKey(k.data, 'sign');
+  for (let i = 0; i < out.length; i += 32) { const s = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(nonce + '|' + i / 32))); for (let j = 0; j < 32 && i + j < out.length; j++) out[i + j] ^= s[j]; }
+  return JSON.parse(new TextDecoder().decode(out));
+}
+const postDone = async (ids, close = false) => { const k = await keysOf(syncCfg().pw); return rpc('post_done', { p_id: k.id, p_token: k.token, p_ids: ids, p_close: close }); };
+/* Holen, speichern, abgleichen und erst dann auf dem Server löschen. Bricht es dazwischen ab, kommt dieselbe Mail nochmals und wird an ihrer Kennung erkannt. */
+async function postRound() {
+  const c = syncCfg(); if (!c) return;
+  const k = await keysOf(c.pw), r = await rpc('post_get', { p_id: k.id, p_token: k.token }); if (!r) return;
+  const pk = r.items.length ? await postKeys(c.pw) : null, good = [], bad = [];
+  for (const x of r.items) {
+    let mail; try { mail = await openMail(pk, x); } catch { bad.push({ id: x.id, t: '', s: 'Nicht lesbar', at: '' }); continue; }
+    const t = readMail(mail.t); if (t) good.push({ ...t, m: x.id }); else bad.push({ id: x.id, t: String(mail.t || ''), s: String(mail.s || ''), at: String(mail.at || '') });
+  }
+  postInfo = { open: r.open, seen: r.seen || '', bad, err: '' };
+  if (!good.length) return;
+  while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
+  refresh(); if (!syncCfg() || demo || broken) return;
+  const have = new Set(S.tx.map(t => t.m)), fresh = good.filter(t => !have.has(t.m));
+  if (fresh.length) {
+    const none = !S.tx.length; S.tx.push(...fresh.map(mailTx)); settleMail(S);
+    if (!save()) { S = lastRaw ? checkState(JSON.parse(lastRaw)) : emptyState(); return; }
+    if (none) jump(); render(); await syncRound();
+  }
+  const now = syncCfg(); if (!now || !same(flatten(S), now.base)) return;      // noch nicht auf dem Server: Mails liegen lassen
+  const saved = new Set(S.tx.map(t => t.m)), ids = good.map(t => t.m).filter(m => saved.has(m));
+  if (ids.length) await postDone(ids);
+}
+async function scriptText() {
+  const k = await postKeys(syncCfg().pw);
+  return Object.entries({ FACH: k.box, ZUGRIFF: k.write, DATEN: k.data, PRUEFUNG: k.mac, SERVER: SERVER.url, SERVERSCHLUESSEL: SERVER.key }).reduce((s, [n, v]) => s.replace(`%${n}%`, v), SCRIPT);
+}
+const postStale = () => postInfo.open && postInfo.seen && Date.now() - Date.parse(postInfo.seen) > 864e5;
+/* Hinweis auf der Startseite, nur wenn etwas nicht läuft */
+function postHint() {
+  if (demo || ui.pre || !syncCfg() || !(postStale() || postInfo.bad.length)) return null;
+  const n = postInfo.bad.length;
+  return h('section', { class: 'list', 'data-k': 'post-hinweis', style: 'margin:0 0 24px' }, goCard('zu-post', 0, [h('span', { class: 'name' }, postStale() ? 'Keine Bankmails mehr' : 'Bankmails nicht erkannt'), h('br'), h('span', { class: 'side' }, postStale() ? 'Das Skript hat sich seit über einem Tag nicht gemeldet' : many(n, 'Mail fehlt', 'Mails fehlen') + ' in den Buchungen')], { tab: 'einstellungen' }));
+}
+function postCard() {
+  if (!SERVER || demo || broken || !window.isSecureContext) return null;
+  const head = [h('h2', {}, 'Buchungen aus Bankmails'), h('p', {}, 'Neue Buchungen kommen von selbst aus den Benachrichtigungen von Raiffeisen. Ein Skript in deinem Google-Konto verschlüsselt sie, nur deine App kann sie lesen. Der Kontoauszug dient danach zur Kontrolle, nichts zählt doppelt.')];
+  if (!syncCfg()) return h('section', { 'data-k': 'post' }, head, h('p', { class: 'side' }, 'Richte zuerst oben den Abgleich ein.'));
+  const when = d => new Date(d).toLocaleString('de-CH', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }), { open, seen, bad, err } = postInfo;
+  if (open === null) return h('section', { 'data-k': 'post' }, head, h('p', { class: 'side' }, err || 'Wird geprüft, sobald der Abgleich läuft.'));
+  if (!open) return h('section', { 'data-k': 'post' }, head, h('div', { class: 'row' }, action('post-an', 'Einrichten', async () => {
+    const c = syncCfg(), k = await keysOf(c.pw), p = await postKeys(c.pw), r = await rpc('post_open', { p_id: k.id, p_token: k.token, p_box: p.box, p_write: p.write });
+    if (!r?.ok) throw new Error('Das Postfach konnte nicht eingerichtet werden. Bitte nochmals versuchen.');
+    postInfo = { open: true, seen: '', bad: [], err: '' }; ui.open = 'post-skript'; return 'Eingerichtet';
+  }, true)));
+  const steps = ['Öffne am Computer ein privates Browserfenster und melde dich bei script.google.com mit dem Konto an, das die Bankmails erhält.', 'Wähle «Neues Projekt», lösche den vorhandenen Text und füge das kopierte Skript ein. Speichere es.', 'Wähle oben die Funktion «einrichten» und klicke auf «Ausführen».', 'Google fragt nach der Berechtigung und warnt, dass die App nicht überprüft ist. Das ist normal, weil es dein eigenes Skript ist. Klicke auf «Erweitert» und erlaube den Zugriff.', 'Nach etwa einer Minute steht hier, wann sich das Skript gemeldet hat.'];
+  return h('section', { 'data-k': 'post' }, head,
+    h('p', { 'data-k': 'post-stand', class: postStale() ? 'warn' : '' }, seen ? `Skript zuletzt gemeldet: ${when(seen)}` : 'Das Skript hat sich noch nicht gemeldet.'), err && h('p', { class: 'warn' }, err),
+    h('div', { class: 'list' },
+      fold('post-skript', 0, line('Skript einrichten', ''), () => [h('p', {}, 'Das Skript enthält Schlüssel für deine Bankmails. Füge es nur bei Google ein und nie in einen Chat.'),
+        h('div', { class: 'row' }, action('post-copy', 'Skript kopieren', async () => { await navigator.clipboard.writeText(await scriptText()); return 'Kopiert'; }, true)), h('ol', { style: 'margin:14px 0 0;padding-left:20px;display:grid;gap:8px' }, steps.map(s => h('li', {}, s))),
+        h('p', { class: 'side', style: 'margin-top:14px' }, 'Google erlaubt Skripten nur den ganzen Zugriff auf Gmail. Dieses Skript liest nur Mails von Raiffeisen und ändert nichts.')]),
+      bad.length > 0 && fold('post-offen', 1, [line('Nicht erkannte Mails', String(bad.length)), h('span', { class: 'side' }, 'Diese Buchungen fehlen noch')], () => [h('p', {}, 'Den Aufbau dieser Mails kennt die App noch nicht. Sie bleiben verschlüsselt liegen, bis die App sie lesen kann.'),
+        ...bad.slice(0, 10).map(x => h('div', { style: 'margin-top:18px' }, h('h3', {}, x.s || 'Ohne Betreff'), x.at && h('p', { class: 'side' }, when(x.at)), h('p', { class: 'any', style: 'white-space:pre-wrap' }, x.t),
+          h('div', { class: 'row' }, action('post-x-' + x.id, 'Weglassen', async () => { await postDone([x.id]); postInfo.bad = postInfo.bad.filter(z => z.id !== x.id); return null; })))), bad.length > 10 && h('p', { class: 'side' }, `und ${bad.length - 10} weitere`)]),
+      fold('post-weg', 2, line('Übernahme beenden', ''), () => sure('post-aus', 'Beenden', 'Die App übernimmt dann keine Mails mehr. Noch nicht abgeholte werden auf dem Server gelöscht, deine Buchungen bleiben. Lösche danach auch das Skript bei Google.', 'Beenden', () => run('post-aus', async () => { await postDone([], true); postInfo = { open: false, seen: '', bad: [], err: '' }; ui.open = ''; })))));
 }
 
 /* ---------- Unbekannte Händler mit Claude zuordnen ----------

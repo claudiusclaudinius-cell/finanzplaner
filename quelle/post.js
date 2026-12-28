@@ -64,10 +64,14 @@ async function scriptText() {
 }
 const postStale = () => postInfo.open && postInfo.seen && Date.now() - Date.parse(postInfo.seen) > 864e5;
 /* Hinweis auf der Startseite, nur wenn etwas nicht läuft */
+function showPost() {
+  const k = postInfo.bad.length && !postStale() ? 'post-offen' : ''; go({ tab: 'einstellungen', open: k });
+  const show = () => { const e = $k(k ? 'card-' + k : 'post'); if (!e) return; e.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 12px)'; e.scrollIntoView({ block: 'start' }); }; show(); setTimeout(show, 400);      // nochmals, wenn die Karte ganz offen ist
+}
 function postHint() {
   if (demo || ui.pre || !syncCfg() || !(postStale() || postInfo.bad.length)) return null;
   const n = postInfo.bad.length;
-  return h('section', { class: 'list', 'data-k': 'post-hinweis', style: 'margin:0 0 24px' }, goCard('zu-post', 0, [h('span', { class: 'name' }, postStale() ? 'Keine Bankmails mehr' : 'Bankmails nicht erkannt'), h('br'), h('span', { class: 'side' }, postStale() ? 'Das Skript hat sich seit über einem Tag nicht gemeldet' : many(n, 'Mail fehlt', 'Mails fehlen') + ' in den Buchungen')], { tab: 'einstellungen' }));
+  return h('section', { class: 'list', 'data-k': 'post-hinweis', style: 'margin:0 0 24px' }, goCard('zu-post', 0, [h('span', { class: 'name' }, postStale() ? 'Keine Bankmails mehr' : 'Bankmails nicht erkannt'), h('br'), h('span', { class: 'side' }, postStale() ? 'Das Skript hat sich seit über einem Tag nicht gemeldet' : many(n, 'Mail', 'Mails') + ' ansehen oder weglassen')], showPost));
 }
 function postCard() {
   if (!SERVER || demo || broken || !window.isSecureContext) return null;
@@ -80,6 +84,7 @@ function postCard() {
     if (!r?.ok) throw new Error('Das Postfach konnte nicht eingerichtet werden. Bitte nochmals versuchen.');
     postInfo = { open: true, seen: '', bad: [], err: '' }; ui.open = 'post-skript'; return 'Eingerichtet';
   }, true)));
+  const drop = async ids => { for (let i = 0; i < ids.length; i += 100) await postDone(ids.slice(i, i + 100)); postInfo.bad = postInfo.bad.filter(z => !ids.includes(z.id)); if (!postInfo.bad.length) ui.open = ''; return null; };
   const steps = ['Öffne am Computer ein privates Browserfenster und melde dich bei script.google.com mit dem Konto an, das die Bankmails erhält.', 'Wähle «Neues Projekt», lösche den vorhandenen Text und füge das kopierte Skript ein. Speichere es.', 'Wähle oben die Funktion «einrichten» und klicke auf «Ausführen».', 'Google fragt nach der Berechtigung und warnt, dass die App nicht überprüft ist. Das ist normal, weil es dein eigenes Skript ist. Klicke auf «Erweitert» und erlaube den Zugriff.', 'Nach etwa einer Minute steht hier, wann sich das Skript gemeldet hat.'];
   return h('section', { 'data-k': 'post' }, head,
     h('p', { 'data-k': 'post-stand', class: postStale() ? 'warn' : '' }, seen ? `Skript zuletzt gemeldet: ${when(seen)}` : 'Das Skript hat sich noch nicht gemeldet.'), err && h('p', { class: 'warn' }, err),
@@ -87,8 +92,9 @@ function postCard() {
       fold('post-skript', 0, line('Skript einrichten', ''), () => [h('p', {}, 'Das Skript enthält Schlüssel für deine Bankmails. Füge es nur bei Google ein und nie in einen Chat.'),
         h('div', { class: 'row' }, action('post-copy', 'Skript kopieren', async () => { await navigator.clipboard.writeText(await scriptText()); return 'Kopiert'; }, true)), h('ol', { style: 'margin:14px 0 0;padding-left:20px;display:grid;gap:8px' }, steps.map(s => h('li', {}, s))),
         h('p', { class: 'side', style: 'margin-top:14px' }, 'Google erlaubt Skripten nur den ganzen Zugriff auf Gmail. Dieses Skript liest nur Mails von Raiffeisen und ändert nichts.')]),
-      bad.length > 0 && fold('post-offen', 1, [line('Nicht erkannte Mails', String(bad.length)), h('span', { class: 'side' }, 'Diese Buchungen fehlen noch')], () => [h('p', {}, 'Den Aufbau dieser Mails kennt die App noch nicht. Sie bleiben verschlüsselt liegen, bis die App sie lesen kann.'),
-        ...bad.slice(0, 10).map(x => h('div', { style: 'margin-top:18px' }, h('h3', {}, x.s || 'Ohne Betreff'), x.at && h('p', { class: 'side' }, when(x.at)), h('p', { class: 'any', style: 'white-space:pre-wrap' }, x.t),
-          h('div', { class: 'row' }, action('post-x-' + x.id, 'Weglassen', async () => { await postDone([x.id]); postInfo.bad = postInfo.bad.filter(z => z.id !== x.id); return null; })))), bad.length > 10 && h('p', { class: 'side' }, `und ${bad.length - 10} weitere`)]),
+      bad.length > 0 && fold('post-offen', 1, [line('Nicht erkannte Mails', String(bad.length)), h('span', { class: 'side' }, 'Ansehen oder weglassen')], () => [h('p', {}, 'Steht hier eine Buchung, kennt die App den Aufbau der Mail noch nicht. Sie bleibt verschlüsselt liegen, bis die App sie lesen kann. Alles andere kannst du weglassen.'),
+        bad.length > 1 && h('div', { class: 'row' }, action('post-x-alle', 'Alle weglassen', () => drop(bad.map(x => x.id)))),
+        ...bad.slice(0, 10).map(x => h('div', { style: 'margin-top:18px' }, h('h3', {}, x.s || 'Ohne Betreff'), x.at && h('p', { class: 'side' }, when(x.at)),
+          h('div', { class: 'row', style: 'margin-top:10px' }, action('post-x-' + x.id, 'Weglassen', () => drop([x.id]))), h('p', { class: 'any side', style: 'white-space:pre-wrap;margin-top:12px' }, x.t.replace(/\n\s*\n+/g, '\n\n').trim()))), bad.length > 10 && h('p', { class: 'side' }, `und ${bad.length - 10} weitere`)]),
       fold('post-weg', 2, line('Übernahme beenden', ''), () => sure('post-aus', 'Beenden', 'Die App übernimmt dann keine Mails mehr. Noch nicht abgeholte werden auf dem Server gelöscht, deine Buchungen bleiben. Lösche danach auch das Skript bei Google.', 'Beenden', () => run('post-aus', async () => { await postDone([], true); postInfo = { open: false, seen: '', bad: [], err: '' }; ui.open = ''; })))));
 }

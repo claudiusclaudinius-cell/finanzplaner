@@ -247,7 +247,7 @@ function render() {
       error && h('div', { class: 'card pad', role: 'alert', 'data-k': 'error', style: 'margin-bottom:24px' }, h('p', { class: 'fail' }, error)),
       demo && h('div', { class: 'card pad', 'data-k': 'demo', style: 'margin-bottom:24px' }, h('div', { class: 'row' }, h('span', {}, 'Das sind erfundene Beispieldaten. Hier wird nichts gespeichert. Importierst du deinen Kontoauszug, endet das Beispiel.'), plainBtn('demo-aus', 'Beispiel beenden', () => { endDemo(); go({ tab: 'start' }); }))),
       ui.note && h('div', { class: 'card pad', role: 'status', 'data-k': 'note', style: 'margin-bottom:24px' }, h('p', {}, ui.note), plainBtn('note-zu', 'Verstanden', () => settle({ note: '' }), 'link')),
-      doubleCard(),
+      doubleCard(), mailCard(), typeof postHint === 'function' && postHint(),
       !ui.pre && ui.later && !demo && h('div', { class: 'card pad', 'data-k': 'spaeter', style: 'margin-bottom:24px' }, h('p', {}, `Dein Auszug «${ui.later.name}» ist noch nicht gespeichert.`), h('div', { class: 'row' }, plainBtn('spaeter-ja', 'Prüfen und speichern', () => go({ pre: ui.later }), 'btn main'), plainBtn('spaeter-nein', 'Verwerfen', () => { dropOpen(); render(); }))),
       !need && !ui.pre && (ui.err?.k === 'import' || ui.done?.k === 'import') && h('div', { 'data-k': 'import-st', style: 'margin-bottom:24px' }, status('import')),
       tab === 'plan' && !need && !ui.pre && segments('bereich', ui.tab, AREAS, id => go({ tab: id })), v.top, h('div', { 'data-k': 'view-' + v.key }, v.body)))),
@@ -295,13 +295,14 @@ function readPre(p) {
 /* Buchungen speichern. Erst wenn sie sicher im Speicher liegen, meldet die App Erfolg. */
 function takeImport(p, { res, fresh, known, doubt, dates }) {
   const id = uid(), before = S.tx.length, sum = f => exact(res.tx.reduce((s, t) => s + f(t.a), 0));
-  addTx(S.tx, fresh.map(t => ({ ...t, i: id })));
+  addTx(S.tx, fresh.map(t => ({ ...t, i: id }))); const all = S.tx.slice(0, before);
   S.imports.push({ id, n: p.name, at: today() });
-  if (!save()) { S.tx.length = before; S.imports.pop(); throw new Error('Der Browser konnte den Auszug nicht speichern. Er ist nicht übernommen.'); }
+  const keep = JSON.stringify([all, S.trips]), checked = settleMail(S);
+  if (!save()) { [S.tx, S.trips] = JSON.parse(keep); S.imports.pop(); throw new Error('Der Browser konnte den Auszug nicht speichern. Er ist nicht übernommen.'); }
   navigator.storage?.persist?.().catch(() => {});
   if (p.both) okayPairs(doubt.map(z => [z.old.i, id].sort().join(' ')));       // bewusst gespeichert, also nicht nochmals nachfragen
   dropOpen(); jump();
-  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}.${res.balance ? ' Der Schlusssaldo stimmt.' : ` ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, Eingänge ${sum(a => Math.max(a, 0))}, Ausgänge ${sum(a => Math.max(-a, 0))}.`}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''}` });
+  go({ tab: 'start', note: `Gespeichert: ${many(fresh.length, 'neue Buchung', 'neue Buchungen')}${known + (p.both ? 0 : doubt.length) ? `, ${known + (p.both ? 0 : doubt.length)} waren schon da` : ''}.${checked ? ` ${checked === 1 ? 'Eine war' : checked + ' waren'} schon aus einer Mail erfasst und geprüft.` : ''}${res.balance ? ' Der Schlusssaldo stimmt.' : ` ${showDate(dates[0])} bis ${showDate(dates.at(-1))}, Eingänge ${sum(a => Math.max(a, 0))}, Ausgänge ${sum(a => Math.max(-a, 0))}.`}${res.pending ? ` Noch nicht verbucht und ausgelassen: ${res.pending}.` : ''}` });
   afterImport?.();
   return null;
 }
@@ -314,6 +315,14 @@ function doubleCard() {
     ui.showDoubles && h('div', { 'data-k': 'doppelte-liste' }, h('div', { class: 'list' }, list.slice(0, 10).map(({ old, neu }) => h('div', { class: 'card pad' }, h('p', {}, `${showDate(old.d)}, ${exact(old.a, true)}`), h('p', { class: 'side any' }, old.t || 'Ohne Text'), h('p', { class: 'side any' }, neu.t || 'Ohne Text')))), list.length > 10 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${list.length - 10} weitere`)),
     h('div', { class: 'row' }, plainBtn('doppelte-weg', 'Doppelte entfernen', () => { const n = dropDoubles(S, sets); if (save()) ui.note = `${many(n, 'doppelte Buchung', 'doppelte Buchungen')} entfernt.`; settle({ showDoubles: false }); }, 'btn main'),
       !ui.showDoubles && plainBtn('doppelte-zeigen', 'Ansehen', () => settle({ showDoubles: true })), plainBtn('doppelte-nein', 'Sind nicht doppelt', () => { okayPairs(sets.map(x => x.k)); settle({ showDoubles: false }); })));
+}
+/* Kontrolle: Buchungen aus Mails, die der Auszug nicht kennt */
+function mailCard() {
+  const list = ui.pre || demo ? [] : unconfirmed(S); if (!list.length) return null;
+  const end = f => { f(); if (save()) ui.note = ''; settle({}); };
+  return h('div', { class: 'card pad', 'data-k': 'mail-offen', style: 'margin-bottom:24px' }, h('p', {}, list.length === 1 ? 'Eine Buchung aus einer Bankmail steht nicht im Kontoauszug.' : `${list.length} Buchungen aus Bankmails stehen nicht im Kontoauszug.`),
+    h('div', { class: 'list' }, list.slice(0, 10).map(t => h('div', { class: 'card pad' }, h('p', {}, `${showDate(t.d)}, ${exact(t.a, true)}`), h('p', { class: 'side any' }, t.t)))), list.length > 10 && h('p', { class: 'side', style: 'margin-top:10px' }, `und ${list.length - 10} weitere`),
+    h('div', { class: 'row' }, plainBtn('mail-behalten', 'Behalten', () => end(() => { for (const t of list) t.i = 'mail-ok'; }), 'btn main'), plainBtn('mail-weg', 'Entfernen', () => end(() => { S.tx = S.tx.filter(t => !list.includes(t)); }))));
 }
 function viewPreview() {
   const p = ui.pre, { c, ready, res, fresh, known, doubt, dates } = readPre(p);
@@ -411,7 +420,7 @@ function days(list, worth) {
 }
 function txCard(t, i, date, a = t.a) {
   const c = catOf(S, t), shares = sharesOf(S, t), auto = t.c && sharesOf(S, { ...t, c: '' });
-  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + (shares ? shareText(shares) : c.n) + (a !== t.a ? ` · Teil von ${exact(t.a, true)}` : '') + (byClaude(S, t) ? ' · von Claude' : ''))], () => {
+  return fold('t-' + t.id, i, [line(t.t || 'Ohne Text', exact(a, true)), h('span', { class: 'side' }, (date ? showDate(t.d) + ' · ' : '') + (shares ? shareText(shares) : c.n) + (a !== t.a ? ` · Teil von ${exact(t.a, true)}` : '') + (byClaude(S, t) ? ' · von Claude' : '') + (fromMail(t) ? ' · aus Mail' : ''))], () => {
     const only = t.a > 0 && (c.k === 'ein' || !!personOf(t.t)), ask = ui.ask?.id === t.id, w = ask ? tidy(ui.ask.w) : '', hits = w ? S.tx.filter(x => x !== t && (!only || x.a > 0) && hasWord(x.t.toLowerCase(), w)).length : 0;
     return [h('p', { class: 'any' }, t.t || 'Ohne Text'), shares && pairs(partsOf(S, t).map(z => [catOf(S, z).n, exact(z.a, true)])), h('h3', {}, shares ? 'Nur diese Buchung ändern' : 'Kategorie'), catPick('tc-' + t.id, shares ? '' : c.id, t.a > 0 ? IN_KINDS : ['aus', 'ein', 'anlage', 'neutral'], v => { ui.ask = { id: t.id, w: guessWord(t.t) }; commit('tc-' + t.id, () => { t.c = v; }); }), h('div', {}, status('tc-' + t.id)), auto && !ask && plainBtn('ta-' + t.id, `Wieder aufteilen: ${shareText(auto)}`, () => commit('tc-' + t.id, () => { delete t.c; }), 'link'),
       ask && h('div', { 'data-k': 'rule' }, h('h3', {}, `Künftig immer «${c.n}»?`), h('p', { class: 'side', style: 'margin:4px 0 10px' }, `Gilt für alle ${only ? 'Eingänge' : 'Buchungen'}, in denen dieser Text vorkommt. ${hits === 1 ? 'Eine weitere passt' : hits + ' weitere passen'} schon jetzt.`),
@@ -661,11 +670,12 @@ function viewSettings() {
         return restore(n);
       }))),
     typeof syncCard === 'function' && syncCard(),
+    typeof postCard === 'function' && postCard(),
     peopleSetting(),
     typeof claudeSetting === 'function' && claudeSetting(),
     h('section', {}, h('h2', {}, 'Importe'), !S.imports.length && h('p', { class: 'side' }, 'Noch keine.'), h('div', { class: 'list' }, S.imports.map((x, i) => {
       const n = S.tx.filter(t => t.i === x.id).length;
-      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { S.tx = S.tx.filter(t => t.i !== x.id); S.imports = S.imports.filter(z => z !== x); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
+      return fold('im-' + x.id, i, [line(x.n, String(n)), h('span', { class: 'side' }, 'importiert am ' + showDate(x.at))], () => [h('p', { class: 'any' }, x.n), sure('undo-' + x.id, 'Import rückgängig machen', `${many(n, 'Buchung', 'Buchungen')} aus diesem Import entfernen? Buchungen, die auch in einem anderen Auszug stehen, fehlen danach. Importiere jenen Auszug in dem Fall nochmals.`, 'Entfernen', () => { const n = undoImport(S, x.id); if (save()) ok('importe', `${many(n, 'Buchung', 'Buchungen')} entfernt`); settle({ open: '' }); })]);
     })), h('div', {}, status('importe'))),
     catSettings(),
     h('section', { 'data-k': 'kat-neu' }, h('h2', {}, 'Neue Kategorie'), h('div', { class: 'card pad' }, h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { 'data-k': 'cat-neu', class: bad ? 'shake' + (ui.err.n % 2 + 1) : '', 'aria-invalid': bad ? 'true' : undefined }), status('cat-neu')), chips('nk', ui.newKind, Object.entries(kinds), v => settle({ newKind: v })),

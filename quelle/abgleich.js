@@ -131,7 +131,7 @@ const readRemote = text => {
   return flatten(checkState(o));
 };
 function takeState(m) {
-  S = checkState(unflatten(m)); const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); lastRaw = raw;
+  S = checkState(unflatten(m)); settleMail(S); const raw = JSON.stringify(S); localStorage.setItem(KEY, raw); lastRaw = raw;
   if (ui.ask && !S.tx.some(t => t.id === ui.ask.id)) ui.ask = null;
 }
 /* Holen, zusammenführen, hochladen. Der Server nimmt nur an, was auf seinem neusten Stand aufbaut, sonst beginnt die Runde neu. */
@@ -161,6 +161,7 @@ function syncNow() {
   return syncInfo.busy = (async () => {
     try { await (navigator.locks ? navigator.locks.request(SYNC_KEY, syncRound) : syncRound()); syncInfo.err = ''; }
     catch (e) { syncInfo.err = e.message; }
+    if (!syncInfo.err) try { await postRound(); } catch (e) { postInfo.err = e.message; }
     syncInfo.busy = null; render();
   })();
 }

@@ -40,7 +40,7 @@ const START_WORDS = {
 const WORDS = Object.entries(START_WORDS).flatMap(([c, l]) => l.split(',').map(w => ({ w, c })));
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-const DATA_V = 15;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung, 13: Regeln nur für Eingänge, 14: Beginn der Planung, 15: Planung folgt dem Vorjahr
+const DATA_V = 16;                                        // 7: Reisen, 8: Referenzzeitraum, 9: Oberkategorien, 10: Privat & TWINT, 11: Sparplan mit Abschnitten, 12: Regeln mit Aufteilung, 13: Regeln nur für Eingänge, 14: Beginn der Planung, 15: Planung folgt dem Vorjahr, 16: Buchungen aus Bankmails
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
 /* Kurze Prüfsumme eines Textes */
 function textHash(s) {
@@ -302,6 +302,7 @@ function pairUp(a, b) {
 /* Neu ist, was im Auszug öfter vorkommt als schon gespeichert. So bleiben zwei echte, gleiche Käufe am selben Tag erhalten.
    doubt: gleiches Datum und gleicher Betrag, aber anderer Text, zum Beispiel derselbe Zeitraum einmal als XML und einmal als CSV. */
 function onlyNew(existing, incoming) {
+  existing = existing.filter(t => !fromMail(t));           // Buchungen aus Mails gleicht danach settleMail ab
   const have = new Map(), rest = []; let known = 0;
   for (const t of existing) { const k = txKey(t); if (!have.has(k)) have.set(k, []); have.get(k).push(t); }
   for (const t of incoming) if (have.get(txKey(t))?.pop()) known++; else rest.push(t);
@@ -312,7 +313,7 @@ function onlyNew(existing, incoming) {
    Ein Auszug, der mitten im Tag endet, betrifft nur einen Tag. Deshalb zählt es erst ab zwei Tagen als doppelt. */
 function findDoubles(s, okay = []) {
   const by = new Map(), sets = new Map();
-  for (const t of s.tx) { const k = t.d + '|' + t.a; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+  for (const t of s.tx) if (!fromMail(t)) { const k = t.d + '|' + t.a; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
   for (const g of by.values()) {
     const ids = [...new Set(g.map(t => t.i))].sort();
     for (let x = 0; x < ids.length; x++) for (let y = x + 1; y < ids.length; y++) {
@@ -324,17 +325,78 @@ function findDoubles(s, okay = []) {
   }
   return [...sets].filter(([, p]) => new Set(p.map(z => z.old.d)).size > 1).map(([k, pairs]) => ({ k, pairs }));
 }
+/* Kategorie von Hand, Reise und Mail gehen auf die behaltene Buchung über */
+function handOver(s, drop, keep) {
+  if (drop.c && !keep.c) keep.c = drop.c;
+  if (drop.m && !keep.m) keep.m = drop.m;
+  for (const t of s.trips) if (drop.id in t.tx) { t.tx[keep.id] ??= t.tx[drop.id]; delete t.tx[drop.id]; }
+}
 /* Behalten wird der grössere Import. Eine von Hand gewählte Kategorie geht auf die behaltene Buchung über. */
 function dropDoubles(s, sets) {
   const n = new Map(), gone = new Set(); for (const t of s.tx) n.set(t.i, (n.get(t.i) || 0) + 1);
   for (const { pairs } of sets) for (const { old, neu } of pairs) {
     if (gone.has(old) || gone.has(neu)) continue;
     const [keep, drop] = n.get(neu.i) > n.get(old.i) ? [neu, old] : [old, neu];
-    if (drop.c && !keep.c) keep.c = drop.c;
-    for (const t of s.trips) if (drop.id in t.tx) { t.tx[keep.id] ??= t.tx[drop.id]; delete t.tx[drop.id]; }
-    gone.add(drop);
+    handOver(s, drop, keep); gone.add(drop);
   }
   s.tx = s.tx.filter(t => !gone.has(t)); return gone.size;
+}
+
+/* ---------- Buchungen aus Bankmails ----------
+   m = Kennung der Mail, i = 'mail': bisher nur aus der Mail bekannt, 'mail-ok': fehlt im Auszug und wurde bewusst behalten.
+   Der Kontoauszug geht vor: Steht die Buchung darin, übernimmt sie die Kennung, und die Buchung aus der Mail fällt weg. So zählt jede Mail genau einmal, egal was zuerst da ist. */
+const fromMail = t => t.i === 'mail' || t.i === 'mail-ok';
+const mailTx = ({ d, t, a, m }) => ({ id: 'mail|' + m, d, t, a, i: 'mail', m });
+/* Nur der bekannte Aufbau wird gelesen. Alles andere ergibt null und wird als «nicht erkannt» gezeigt statt geraten. */
+function readMail(text) {
+  const lines = String(text).replace(/[*\r]/g, '').split('\n').map(tidy), all = lines.join('\n');
+  const one = re => { const l = [...all.matchAll(re)]; return l.length === 1 ? l[0][1] : null; };
+  const flow = all.replace(/\n/g, ' '), out = /wurde am [\d.]+ eine Belastung ausgelöst/.test(flow), inn = /ist am [\d.]+ eine Gutschrift eingetroffen/.test(flow);
+  if (out === inn) return null;
+  const d = parseDate(one(/^Buchungsdatum: *(\S+)$/gm)), a = parseAmount(one(/^Betrag: *([\d.,'’]+) CHF$/gm)), from = lines.indexOf('Buchung:');
+  if (!d || !a || a < 0 || from < 0) return null;
+  const end = lines.findIndex((l, i) => i > from && /^Freundliche Grüsse/.test(l)), body = lines.slice(from + 1, end < 0 ? undefined : end).filter(Boolean);
+  if (body.at(-1) === 'Keine') body.pop();                 // leere Mitteilung
+  const t = tidy(body.filter(l => !/^-[\s,]*$/.test(l)).join(' ')).replace(/ ,/g, ',');      // «- ,»: Gegenpartei ohne Name und Ort
+  return t ? { d, t, a: out ? -a : a } : null;
+}
+/* Zeitpunkt des Einkaufs, wie ihn Kartenzahlungen im Text nennen */
+function stampOf(t) { const x = /(?<!\d)(\d\d?)\.(\d\d?)\.(\d{4}),? *(\d\d?):(\d\d)/.exec(t); return x && x.slice(1).map(Number).join('.'); }
+/* Wie gut eine Buchung aus dem Auszug zu einer Mail passt, 0 = gar nicht */
+function mailFit(mail, t) {
+  const gap = Math.abs(dayGap(mail.d, t.d)); if (mail.a !== t.a || gap > 7) return 0;
+  const p = stampOf(mail.t), q = stampOf(t.t), like = likeness(mail.t, t.t);
+  if (p && q) return p === q ? 4 + like : 0;
+  return gap === 0 ? 2 + like : gap <= 4 && like >= 0.75 ? 1 + like - gap / 10 : 0;
+}
+/* Buchungen aus Mails mit denen aus dem Auszug zusammenführen. Ergibt, wie viele der Auszug bestätigt hat. */
+function settleMail(s) {
+  if (!s.tx.some(t => t.m)) return 0;
+  const gone = new Set(), owner = new Map(); let n = 0;
+  for (const t of [...s.tx].sort((x, y) => fromMail(x) - fromMail(y))) {       // dieselbe Mail auf zwei Geräten verarbeitet
+    if (!t.m) continue;
+    const o = owner.get(t.m); if (!o) { owner.set(t.m, t); continue; }
+    if (fromMail(t)) { handOver(s, t, o); gone.add(t); } else delete t.m;
+  }
+  const by = new Map(); for (const t of s.tx) if (fromMail(t) && !gone.has(t)) by.set(t.a, [...by.get(t.a) || [], t]);
+  const all = s.tx.flatMap(t => fromMail(t) || t.m ? [] : (by.get(t.a) || []).map(mail => ({ mail, t, fit: mailFit(mail, t) }))).filter(x => x.fit)
+    .sort((x, y) => y.fit - x.fit || (x.mail.id < y.mail.id ? -1 : x.mail.id > y.mail.id ? 1 : x.t.id < y.t.id ? -1 : 1));
+  for (const { mail, t } of all) if (!gone.has(mail) && !t.m) { handOver(s, mail, t); gone.add(mail); n++; }
+  if (gone.size) s.tx = s.tx.filter(t => !gone.has(t));
+  return n;
+}
+/* Aus einer Mail, aber nicht im Auszug, obwohl er diesen Tag abdeckt. Buchungen am Rand eines Auszugs können später noch kommen. */
+function unconfirmed(s) {
+  const list = s.tx.filter(t => t.i === 'mail'); if (!list.length) return [];
+  const span = new Map(); for (const t of s.tx) if (!fromMail(t)) { const x = span.get(t.i) || [t.d, t.d]; span.set(t.i, [t.d < x[0] ? t.d : x[0], t.d > x[1] ? t.d : x[1]]); }
+  return list.filter(t => [...span.values()].some(([a, b]) => a <= t.d && dayGap(t.d, b) > 4));
+}
+/* Import rückgängig: Was auch aus einer Mail bekannt ist, bleibt als Buchung aus der Mail. */
+function undoImport(s, id) {
+  const back = [];
+  for (const t of s.tx) if (t.i === id && t.m) { const b = mailTx(t); handOver(s, t, b); back.push(b); }
+  const n = s.tx.filter(t => t.i === id).length - back.length;
+  s.tx = [...s.tx.filter(t => t.i !== id), ...back]; s.imports = s.imports.filter(z => z.id !== id); return n;
 }
 
 /* ---------- Kategorien ---------- */
@@ -375,6 +437,7 @@ const ruleKey = r => r.w + (r.d ? '|' + r.d : '');
 /* Reihenfolge: von Hand gewählt, eigene Regeln, bekannte Namen, Regeln von Claude (ki), dann das Verzeichnis und zuletzt, ob die Zahlung privat aussieht. Was weiter hinten steht, füllt nur Lücken und überschreibt nie etwas. */
 function ruleOf(s, t, get) {
   const low = t.t.toLowerCase(), best = list => list.filter(r => get(r.c)).sort((a, b) => b.w.length - a.w.length || (b.d ? 1 : 0) - (a.d ? 1 : 0))[0], own = ki => best(s.rules.filter(r => !!r.ki === ki && (!r.d || t.a > 0) && hasWord(low, r.w)));
+  if (personOf(t.t)?.phone) return own(false);             // mit Telefonnummer ist es eine Person, auch wenn sie wie ein Laden heisst
   const known = knownWords(low);
   return own(false) || (t.a > 0 && best(known.filter(x => x.c === 'lohn'))) || best(t.a > 0 ? known : known.filter(x => x.c !== 'lohn')) || own(true) || (t.a < 0 && best([{ w: '', c: dirCat(t.t) }]));
 }
@@ -1162,8 +1225,10 @@ function todos(s, x = s.exam && examStatus(s)) {
   if (rate > 0 && x.paid < rate) out.push({ k: 'rate', a: rate - x.paid, part: x.paid > 0 });
   const n = s.tx.filter(t => t.d >= SINCE + '-01' && partsOf(s, t).some(z => catOf(s, z).id === OPEN)).length;
   if (n) out.push({ k: 'offen', n });
-  const last = s.imports.reduce((m, i) => i.at > m && i.at <= today() ? i.at : m, till), old = last ? dayGap(last, today()) : 0;
-  if (old >= STALE) out.push({ k: 'import', n: old });
+  /* Kommen Buchungen aus Mails, dient der Auszug nur noch der Kontrolle: einmal im Monat genügt. */
+  const mails = s.tx.some(t => t.m), base = mails ? s.tx.reduce((m, t) => !fromMail(t) && t.d > m && t.d <= today() ? t.d : m, '') : till;
+  const last = s.imports.reduce((m, i) => i.at > m && i.at <= today() ? i.at : m, base), old = last ? dayGap(last, today()) : 0;
+  if (old >= (mails ? 31 : STALE)) out.push({ k: 'import', n: old });
   return out;
 }
 /* Die nächsten Rechnungen, die nur ein- oder zweimal im Jahr kommen. Was diesen Monat schon gebucht ist, fällt weg. */
@@ -1191,7 +1256,7 @@ function checkState(o) {
   const exam = readExam(o.exam), trips = readTrips(o.trips), home = Object.fromEntries(Object.entries(o.home || {}).filter(([, on]) => typeof on === 'boolean'));
   const isMonth = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m), r = o.ref, span = r && isMonth(r.from) && isMonth(r.to) && r.from <= r.to && gapOf(r.from, r.to) < REF_MAX && (r.from !== REF.from || r.to !== REF.to) ? { from: r.from, to: r.to } : null;
   const seen = new Set(), known = o.v >= 3 && o.tx.every(t => str(t.id) && !seen.has(t.id) && seen.add(t.id)), ref = t => t.i ? String(t.i) : '';
-  const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
+  const tx = known ? o.tx.map(t => ({ id: t.id, d: t.d, t: t.t, a: t.a, ...(str(t.c) ? { c: t.c } : {}), i: ref(t), ...(/^[0-9a-f]{32}$/.test(t.m) ? { m: t.m } : {}) })) : addTx([], o.tx.map(t => ({ ...t, c: str(t.c) ? t.c : '', i: ref(t) })));
   const imports = (Array.isArray(o.imports) ? o.imports : []).map(x => ({ id: String(x.id), n: String(x.n), at: String(x.at) }));
   const cats = cleanTops(withNewCats(o.cats.map(c => ({ id: c.id, n: c.n, k: c.k, b: c.b, ...(o.v < 9 ? {} : c.top === true ? { top: true } : str(c.p) ? { p: c.p } : {}) })), o.v));
   const start = { exam }; setBegin(start, o.v < 14 ? BEGIN : isMonth(o.begin) ? o.begin : ''); if (o.v >= 14 && exam) exam.from = o.exam.from;      // nur beim Umstieg geht der Sparstart mit

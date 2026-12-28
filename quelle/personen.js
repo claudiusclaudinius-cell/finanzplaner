@@ -4,14 +4,18 @@
 const BUSINESS = new RegExp(flat('immobil|verwaltung|treuhand|liegenschaft|versicherung|vorsorge|kasse|bank|kanzlei|advokat|anwalt|anwält|notar|praxis|institut|universit|schule|steuer|konto|sparen|depot|invest|lohn|salär|gehalt|honorar|miete|mietzins|kaution|stipendi|rente|zins|dividend|\\.(ch|com|org|net)(?![a-z])|(^|[^a-z])(amt|3a)(?![a-z])'));
 const TWINT = /(^|[^\p{L}])twint(?!\p{L})/iu, STANDING = /(^|[^\p{L}])dauerauftrag(?!\p{L})/iu, PARTICLE = wordSet('de da di do dos du del della la le van von der den ten ter el al');
 const PRIVATE_IN = 50000;                                 // grössere Eingänge ohne TWINT bleiben Einnahmen, zum Beispiel Lohn von einer Arbeitgeberin mit Personennamen
-const personHits = new Map();
+const personHits = new Map(), phoneKey = s => '+' + s.replace(/\D/g, '').replace(/^00/, '');
 /* { w: Name oder Nummer, wie sie im Text steht, k: Vergleichsform, twint, named: enthält einen bekannten Vornamen, standing } oder null, wenn der Text nicht privat aussieht */
 function personOf(text) {
   let p = personHits.get(text); if (p !== undefined) return p;
   if (personHits.size > 30000) personHits.clear();
   personHits.set(text, p = findPerson(text)); return p;
 }
+/* So nennt Raiffeisen Zahlungen zwischen Personen: «Zahlung TWINT, Name, +41…» und «Gutschrift TWINT Name, +41…». Beim Senden steht der Name aus den eigenen Kontakten, beim Empfangen jener bei der Bank. Gleich ist nur die Nummer, deshalb gilt sie als Kennung und als Text der Regel. */
+const TWINT_PHONE = /(?:^|[^\p{L}])twint\s*,?\s*(.*?)\s*,\s*((?:\+|00)\d[\d ]{7,}\d)(?!\d)/iu;
 function findPerson(text) {
+  const m = TWINT_PHONE.exec(text);
+  if (m) { const w = tidy(m[2]), n = tidy(m[1]); return { w, n: n || w, k: phoneKey(w), phone: w, twint: true, standing: false, named: false }; }
   const twint = TWINT.test(text), low = flat(text.toLowerCase()), full = merchantName(text);
   if (BILL.test(text) || BUSINESS.test(low) || (CARD.test(text) && !twint)) return null;
   const j = judge(text, full), phone = /(?:\+|00)\d{2}[\s\d]{8,}\d|(?<!\d)07\d[\s/.]?\d{3}[\s.]?\d{2}[\s.]?\d{2}(?!\d)/.exec(text)?.[0] || '';
@@ -35,27 +39,34 @@ function isPrivate(t) {
 }
 /* Alle Personen mit ihren Buchungen, grösste Beträge zuerst. rules = Texte, die eine Regel braucht, damit sie alle Schreibweisen trifft */
 function people(s) {
-  const by = new Map();
+  const by = new Map(), phones = new Map(), nameKey = n => { const l = tokens(n); return l.length > 1 ? l.sort().join(' ') : ''; };
+  /* Voller Name, der zu genau einer Nummer gehört: Buchungen ohne Nummer kommen zur selben Person */
+  for (const t of s.tx) { const p = personOf(t.t), k = p?.phone && nameKey(p.n); if (k) phones.set(k, phones.has(k) && phones.get(k) !== p.k ? '' : p.k); }
   for (const t of s.tx) {
     const p = personOf(t.t); if (!p || !p.k) continue;
-    const low = t.t.toLowerCase(); if (knownWords(low).some(x => x.c !== 'lohn' || t.a > 0)) continue;
-    const o = by.get(p.k) || { k: p.k, n: p.n, rules: new Set(), tx: [], cats: new Set(), inCats: new Set(), sum: 0, gross: 0 };
-    o.rules.add(p.w.toLowerCase()); o.tx.push(t); for (const z of partsOf(s, t)) (t.a > 0 ? o.inCats : o.cats).add(catOf(s, z).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(p.k, o);
+    const low = t.t.toLowerCase(); if (!p.phone && knownWords(low).some(x => x.c !== 'lohn' || t.a > 0)) continue;
+    const key = !p.phone && phones.get(p.k) || p.k, o = by.get(key) || { k: key, n: p.n, rules: new Set(), names: new Set(), called: ['', ''], tx: [], cats: new Set(), inCats: new Set(), sum: 0, gross: 0 };
+    o.rules.add(p.w.toLowerCase()); o.tx.push(t); for (const z of partsOf(s, t)) (t.a > 0 ? o.inCats : o.cats).add(catOf(s, z).id); o.sum += t.a; o.gross += Math.abs(t.a); by.set(key, o);
+    if (p.phone && p.n !== p.w) { o.called[t.a > 0 ? 1 : 0] = p.n; if (nameKey(p.n)) o.names.add(p.n.toLowerCase()); }
   }
+  /* «Mama (Anna Muster)»: zuerst der eigene Kontaktname, dahinter jener bei der Bank */
+  for (const o of by.values()) { const [own, bank] = o.called; if (own || bank) o.n = own && bank && nameKey(own) !== nameKey(bank) ? `${own} (${bank})` : own || bank; }
   return [...by.values()].sort((a, b) => b.gross - a.gross || a.k.localeCompare(b.k));
 }
+/* Auch Regeln, die vor der Nummer mit dem Namen gespeichert wurden */
+const isTheirs = (o, r) => o.rules.has(r.w) || o.names.has(r.w);
 /* Gilt für alle Buchungen der Person, auch künftige. Zurück auf «Privat & TWINT» heisst: keine Regel mehr. */
 function setPerson(s, o, c, l) {
-  s.rules = s.rules.filter(r => r.d || !o.rules.has(r.w));
+  s.rules = s.rules.filter(r => r.d || !isTheirs(o, r));
   if (l || c !== ownCat(s.cats, 'privat')?.id) for (const w of o.rules) s.rules.push(l ? cleanRule(s.cats, { w, c: '', s: l }) : { w, c });
 }
 /* Eigene Zuordnung für das, was die Person dir überweist. Ohne c gilt wieder dasselbe wie für Zahlungen an sie. */
 function setPersonIn(s, o, c) {
-  s.rules = s.rules.filter(r => !r.d || !o.rules.has(r.w));
+  s.rules = s.rules.filter(r => !r.d || !isTheirs(o, r));
   if (c) for (const w of o.rules) s.rules.push({ w, c, d: 'in' });
 }
 const IN_KINDS = ['ein', 'aus', 'anlage', 'neutral'];     // bei Eingängen stehen Lohn und übrige Einnahmen zuerst
-const personShares = (s, o) => s.rules.find(r => r.s && o.rules.has(r.w))?.s;
+const personShares = (s, o) => s.rules.find(r => r.s && isTheirs(o, r))?.s;
 const shareText = l => [...l].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${n} % ${catName(c)}`).join(', ');
 /* Aufteilung in Prozent. ui.mix = { k: Person, l: [[Kategorie, Prozent], ...] } ist der Entwurf bis zum Speichern. Bei zwei Kategorien ergibt sich die zweite Zahl von selbst. */
 const mixCats = () => catGroups(['aus'], c => c.id !== OPEN).map(g => ({ n: g.n, list: g.list.map(([c]) => [c.id, c.top && g.list.length > 1 ? c.n + ' allgemein' : c.n]) }));
@@ -91,7 +102,7 @@ function personText(o) {
   return !out || !inn ? out || inn : alike ? out : `${out}, Eingänge: ${inn}`;
 }
 function personBody(o) {
-  const l = personShares(S, o), only = set => set.size === 1 ? [...set][0] : '', base = S.rules.some(r => !r.d && !r.ki && o.rules.has(r.w)), extra = S.rules.some(r => r.d && o.rules.has(r.w)), pays = o.cats.size > 0 || base, gets = o.inCats.size > 0 || extra, one = l ? '' : only(o.cats.size ? o.cats : o.inCats);
+  const l = personShares(S, o), only = set => set.size === 1 ? [...set][0] : '', base = S.rules.some(r => !r.d && !r.ki && isTheirs(o, r)), extra = S.rules.some(r => r.d && isTheirs(o, r)), pays = o.cats.size > 0 || base, gets = o.inCats.size > 0 || extra, one = l ? '' : only(o.cats.size ? o.cats : o.inCats);
   const done = text => { ui.shut = ui.open; ui.open = ''; return { k: 'personen', text }; };
   if (ui.mix?.k === o.k) return mixForm(o);
   return [pays && [gets && h('h3', {}, 'Zahlungen an die Person'), catPick('pc-' + o.k, one, ['aus', 'ein', 'anlage', 'neutral'], v => commit('pc-' + o.k, () => { setPerson(S, o, v); return done(`«${o.n}» gehört zu «${catName(v)}»`); })), h('div', {}, status('pc-' + o.k)), h('div', { class: 'row' }, plainBtn('px-' + o.k, l ? 'Aufteilung ändern' : 'Auf mehrere aufteilen', () => startMix(o, one)))],

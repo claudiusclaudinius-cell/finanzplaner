@@ -1,5 +1,6 @@
 /* Finanzplaner: Bankmails an die App weitergeben
-   Dieses Skript läuft in deinem Google-Konto. Es sucht Mails von Raiffeisen, verschlüsselt sie und legt sie für deine App ab.
+   Dieses Skript läuft in deinem Google-Konto. Es sucht Mails von Raiffeisen, entfernt Konto, Saldo, Karte und Telefonnummern,
+   verschlüsselt den Rest und legt ihn für deine App ab.
    Es ändert, löscht und versendet keine Mails. Lesen kann die abgelegten Mails nur deine App.
    Gib diesen Text niemandem weiter, er enthält deine Schlüssel. */
 const ABSENDER = 'noreply@ebanking.raiffeisen.ch';
@@ -52,7 +53,24 @@ function senden(items) {
 function packen(mail) {
   const body = mail.getPlainBody(), a = body.indexOf('Auf Ihrem'), b = body.indexOf('Freundliche Gr', Math.max(a, 0));
   const id = hex(hmac(bytes('mail|' + mail.getId()), PRUEFUNG)).slice(0, 32);
-  return { id, data: verschluesseln(id, JSON.stringify({ t: body.slice(Math.max(a, 0), b < 0 ? undefined : b).slice(0, 4000), s: mail.getSubject().slice(0, 200), at: mail.getDate().toISOString() })) };
+  return { id, data: verschluesseln(id, JSON.stringify({ t: bereinigen(body.slice(Math.max(a, 0), b < 0 ? undefined : b)).slice(0, 4000), s: bereinigen(mail.getSubject()).slice(0, 200), at: mail.getDate().toISOString() })) };
+}
+
+/* Entfernt vor dem Verschlüsseln, was die App nicht braucht: Kontoname, Kontonummer, Saldo, Karte und alle langen Nummern.
+   Telefonnummern werden zu einem Kürzel, zum Beispiel «Tel-3f9a…». Es ist für dieselbe Nummer immer gleich, damit die App eine Person bei TWINT wiedererkennt. */
+function bereinigen(text) {
+  return text.replace(/\r/g, '').replace(/\u00a0/g, ' ')
+    .replace(/Auf Ihrem[\s\S]*?(?=\s(?:wurde|ist)\s+am\s)/, 'Auf Ihrem Konto')
+    .replace(/^[ *]*Konto[ *]*:[\s\S]*?(?=^[ *]*Betrag[ *]*:)/m, '')
+    .replace(/^.*(?:konto|iban|saldo)[^:\n]*:.*$/gim, '')
+    .replace(/,?\s*(?:"[^"\n]*"|«[^»\n]*»|„[^“”\n]*[“”])(?:\s*-?\s*Nr\.?\s*[\dxX* ]*)?/g, '')
+    .replace(/\b[A-Z]{2}\d{2} ?(?:[A-Z0-9]{4} ?){2,7}[A-Z0-9]{0,4}\b/g, '')
+    .replace(/(?<![\w.])(?:(?:\+|00)[1-9]\d?(?: ?\(0\))?(?:[ \/.-]?\d){8,11}|0[1-9]\d(?:[ \/.-]?\d){7})(?!\d)/g, kuerzel)
+    .replace(/Tel-[0-9a-f]{12}|\+?(?:\d(?:[\/-]?\d){7,}|\d(?:[ \/-]?\d){9,})(?!\.?\d)/g, x => x.startsWith('Tel-') ? x : '');
+}
+function kuerzel(nummer) {
+  const n = nummer.replace('(0)', '').replace(/\D/g, '').replace(/^00/, '').replace(/^0/, '41');
+  return 'Tel-' + hex(hmac(bytes('tel|' + n), PRUEFUNG)).slice(0, 12);
 }
 
 /* Google bietet hier kein AES. Deshalb: Schlüsselstrom aus HMAC-SHA256 mit einmaliger Zufallskennung und Zähler, danach eine Prüfsumme über alles. */

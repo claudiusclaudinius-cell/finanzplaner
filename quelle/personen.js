@@ -4,15 +4,15 @@
 const BUSINESS = new RegExp(flat('immobil|verwaltung|treuhand|liegenschaft|versicherung|vorsorge|kasse|bank|kanzlei|advokat|anwalt|anwält|notar|praxis|institut|universit|schule|steuer|konto|sparen|depot|invest|lohn|salär|gehalt|honorar|miete|mietzins|kaution|stipendi|rente|zins|dividend|\\.(ch|com|org|net)(?![a-z])|(^|[^a-z])(amt|3a)(?![a-z])'));
 const TWINT = /(^|[^\p{L}])twint(?!\p{L})/iu, STANDING = /(^|[^\p{L}])dauerauftrag(?!\p{L})/iu, PARTICLE = wordSet('de da di do dos du del della la le van von der den ten ter el al');
 const PRIVATE_IN = 50000;                                 // grössere Eingänge ohne TWINT bleiben Einnahmen, zum Beispiel Lohn von einer Arbeitgeberin mit Personennamen
-const personHits = new Map(), phoneKey = s => '+' + s.replace(/\D/g, '').replace(/^00/, '');
+const personHits = new Map(), phoneKey = s => /^tel-/i.test(s) ? s.toLowerCase() : '+' + s.replace(/\D/g, '').replace(/^00/, '');
 /* { w: Name oder Nummer, wie sie im Text steht, k: Vergleichsform, twint, named: enthält einen bekannten Vornamen, standing } oder null, wenn der Text nicht privat aussieht */
 function personOf(text) {
   let p = personHits.get(text); if (p !== undefined) return p;
   if (personHits.size > 30000) personHits.clear();
   personHits.set(text, p = findPerson(text)); return p;
 }
-/* So nennt Raiffeisen Zahlungen zwischen Personen: «Zahlung TWINT, Name, +41…» und «Gutschrift TWINT Name, +41…». Beim Senden steht der Name aus den eigenen Kontakten, beim Empfangen jener bei der Bank. Gleich ist nur die Nummer, deshalb gilt sie als Kennung und als Text der Regel. */
-const TWINT_PHONE = /(?:^|[^\p{L}])twint\s*,?\s*(.*?)\s*,\s*((?:\+|00)\d[\d ]{7,}\d)(?!\d)/iu;
+/* So nennt Raiffeisen Zahlungen zwischen Personen: «Zahlung TWINT, Name, +41…» und «Gutschrift TWINT Name, +41…». Beim Senden steht der Name aus den eigenen Kontakten, beim Empfangen jener bei der Bank. Gleich ist nur die Nummer, deshalb gilt sie als Kennung und als Text der Regel. In Mails steht statt der Nummer ein Kürzel («Tel-…», siehe mailskript.js). */
+const TWINT_PHONE = /(?:^|[^\p{L}])twint\s*,?\s*(.*?)\s*,\s*((?:\+|00)\d[\d ]{7,}\d(?!\d)|tel-[0-9a-f]{12})/iu;
 function findPerson(text) {
   const m = TWINT_PHONE.exec(text);
   if (m) { const w = tidy(m[2]), n = tidy(m[1]); return { w, n: n || w, k: phoneKey(w), phone: w, twint: true, standing: false, named: false }; }

@@ -16,6 +16,23 @@ async function openMail(k, { id, data }) {
   for (let i = 0; i < out.length; i += 32) { const s = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(nonce + '|' + i / 32))); for (let j = 0; j < 32 && i + j < out.length; j++) out[i + j] ^= s[j]; }
   return JSON.parse(new TextDecoder().decode(out));
 }
+/* Das Skript ersetzt Telefonnummern durch Kürzel. Steht eine Nummer im Kontoauszug, rechnet die App ihr Kürzel nach und setzt die Nummer in Mails und Regeln ein. So bleibt es dieselbe Person, und ihre Zuordnung gilt weiter. */
+const TEL = /tel-[0-9a-f]{12}/gi, telCodes = new Map();
+async function telMap(pw, texts) {
+  const out = new Map(), all = [...S.tx.map(t => t.t), ...S.rules.map(r => r.w)]; if (![...texts, ...all].some(t => /tel-[0-9a-f]{12}/i.test(t))) return out;
+  const enc = new TextEncoder(), k = await postKeys(pw), key = await crypto.subtle.importKey('raw', Uint8Array.from(k.mac.match(/../g), x => parseInt(x, 16)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  for (const p of new Set(all.flatMap(t => t.match(/(?<!\d)(?:\+|00)[1-9]\d?(?: ?\d){8,11}(?!\d)/g) || []))) {
+    const id = k.box + p; if (!telCodes.has(id)) telCodes.set(id, 'tel-' + hex(await crypto.subtle.sign('HMAC', key, enc.encode('tel|' + p.replace(/\D/g, '').replace(/^00/, '')))).slice(0, 12));
+    out.set(telCodes.get(id), p);
+  }
+  return out;
+}
+function putTel(s, map) {
+  let n = 0; const real = t => t.replace(TEL, c => { const p = map.get(c.toLowerCase()); if (p) n++; return p || c; });
+  if (map.size) { for (const t of s.tx) if (fromMail(t)) t.t = real(t.t); for (const r of s.rules) r.w = real(r.w); }
+  if (n) { const seen = new Set(); s.rules = s.rules.filter(r => !seen.has(ruleKey(r)) && seen.add(ruleKey(r))); }
+  return n;
+}
 const postDone = async (ids, close = false) => { const k = await keysOf(syncCfg().pw); return rpc('post_done', { p_id: k.id, p_token: k.token, p_ids: ids, p_close: close }); };
 /* Holen, speichern, abgleichen und erst dann auf dem Server löschen. Bricht es dazwischen ab, kommt dieselbe Mail nochmals und wird an ihrer Kennung erkannt. */
 async function postRound() {
@@ -27,12 +44,13 @@ async function postRound() {
     const t = readMail(mail.t); if (t) good.push({ ...t, m: x.id }); else bad.push({ id: x.id, t: String(mail.t || ''), s: String(mail.s || ''), at: String(mail.at || '') });
   }
   postInfo = { open: r.open, seen: r.seen || '', bad, err: '' };
-  if (!good.length) return;
+  const map = await telMap(c.pw, good.map(t => t.t)); if (!good.length && !map.size) return;
   while (ui.busy && ui.busy.k !== 'sync-jetzt') await new Promise(f => setTimeout(f, 200));
   refresh(); if (!syncCfg() || demo || broken) return;
   const have = new Set(S.tx.map(t => t.m)), fresh = good.filter(t => !have.has(t.m));
-  if (fresh.length) {
-    const none = !S.tx.length; S.tx.push(...fresh.map(mailTx)); settleMail(S);
+  const none = !S.tx.length; S.tx.push(...fresh.map(mailTx));
+  if (putTel(S, map) + fresh.length) {
+    settleMail(S);
     if (!save()) { S = lastRaw ? checkState(JSON.parse(lastRaw)) : emptyState(); return; }
     if (none) jump(); render(); await syncRound();
   }
@@ -53,7 +71,7 @@ function postHint() {
 }
 function postCard() {
   if (!SERVER || demo || broken || !window.isSecureContext) return null;
-  const head = [h('h2', {}, 'Buchungen aus Bankmails'), h('p', {}, 'Neue Buchungen kommen von selbst aus den Benachrichtigungen von Raiffeisen. Ein Skript in deinem Google-Konto verschlüsselt sie, nur deine App kann sie lesen. Der Kontoauszug dient danach zur Kontrolle, nichts zählt doppelt.')];
+  const head = [h('h2', {}, 'Buchungen aus Bankmails'), h('p', {}, 'Neue Buchungen kommen von selbst aus den Benachrichtigungen von Raiffeisen. Ein Skript in deinem Google-Konto entfernt Telefonnummern, Konto, Karte und Saldo und verschlüsselt den Rest. Nur deine App kann ihn lesen. Der Kontoauszug dient danach zur Kontrolle, nichts zählt doppelt.')];
   if (!syncCfg()) return h('section', { 'data-k': 'post' }, head, h('p', { class: 'side' }, 'Richte zuerst oben den Abgleich ein.'));
   const when = d => new Date(d).toLocaleString('de-CH', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }), { open, seen, bad, err } = postInfo;
   if (open === null) return h('section', { 'data-k': 'post' }, head, h('p', { class: 'side' }, err || 'Wird geprüft, sobald der Abgleich läuft.'));
